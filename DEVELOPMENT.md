@@ -7,18 +7,15 @@
 
 This document describes the architecture, file responsibilities, function responsibilities and observed test results. It is intended to let a developer understand the system without relying on chat history.
 
-## 1. Development rules
+## 1. Engineering and contribution principles
 
-1. The assistant is the programming coach and implementation partner; the user is learning and performs tests on the Windows workstation.
-2. Give one precise inspection, change or test at a time. Wait for the result before proceeding.
-3. Explain what a command does and what output is expected.
-4. Prefer read-only inspection before changing scripts, configuration, Docker or running processes.
-5. Make development changes only in the active development copy, not the preserved rollback baseline. Preserve v0.7.1 as rollback.
-6. Never infer that a test passed because code looks correct. Record only user-confirmed runtime results.
-7. Distinguish confirmed source structure, observed runtime behaviour, hypothesis and planned work.
-8. Do not let cosmetic activity monitoring prevent normal chat or service start/stop.
-9. Avoid broad process termination. Identify the executable, command line, version path and ownership first.
-10. Keep the README, changelog and this guide current. Update `SESSION-HANDOVER.md` at the end of a substantial session.
+1. Make changes in the version-controlled source repository, then test before promoting a build to the working installation. Preserve the known-good rollback version.
+2. Inspect current source and runtime state before modifying scripts, configuration, Docker or running processes.
+3. Record only observed or reproduced runtime results; source inspection alone does not establish that a feature works.
+4. Clearly distinguish confirmed implementation, observed behaviour, hypotheses and planned work.
+5. Activity monitoring must not interfere with chat, service availability or start/stop operations.
+6. Before terminating processes, inspect their executable, command line, version path and ownership.
+7. Keep the README, changelog and architecture guide consistent with verified changes.
 
 ## 2. System overview
 
@@ -96,7 +93,7 @@ Scripts use `$PSScriptRoot` to locate their companion files. Keep the monitor, t
 | `README.md` | User-facing overview, setup, operation and troubleshooting. |
 | `CHANGELOG.md` | Versioned change and test record. |
 | `DEVELOPMENT.md` | This architecture and function guide. |
-| `SESSION-HANDOVER.md` | Current-session facts and exact next steps for a future session. |
+| `SESSION-HANDOVER.md` | Private local project continuity notes; intentionally excluded from the public repository. |
 
 Runtime files are not source code. Do not treat old JSON timestamps as proof that a process is currently alive.
 
@@ -437,7 +434,7 @@ A local Open WebUI compatibility adjustment was previously made: `models.default
 
 ## 12. Next development sequence
 
-Do these in order, one step at a time:
+Recommended engineering investigation order:
 
 1. **End-to-end v0.8 tray test:** ensure the manually launched v0.8 monitor is stopped, close the v0.7.1 tray normally, then launch `v0.8.0-dev\AI-Workstation-Tray.ps1`. Confirm the tray starts exactly one v0.8 monitor. Do not stop AI services.
 2. Submit a prompt through Open WebUI and observe whether the v0.8 tray icon changes to Thinking/Typing and returns to Ready.
@@ -462,7 +459,7 @@ Do these in order, one step at a time:
 
 ### Current source identity
 
-The active file is `<local-development-directory>\AI-Workstation-Tray.ps1`. The last user-tested revision was distributed as `AI-Workstation-Tray-resizable-mascot.ps1` and replaced the active file. Earlier file names `AI-Workstation-Tray-v0.8.1-dev.ps1`, `AI-Workstation-Tray-mascot-fix.ps1` and `AI-Workstation-Tray-PNG-mascot-fix.ps1` represent intermediate iterations; do not accidentally use one as the latest build. The working pre-dashboard backup is `AI-Workstation-Tray.pre-dashboard.ps1`. Preserve the v0.7.1 version directory.
+The last user-tested development build included the resizable mascot UI. Intermediate development-only filenames and pre-dashboard backups are not part of the published source tree. The v0.7.1 version remains the historical rollback baseline.
 
 ### New UI functions and state
 
@@ -475,11 +472,11 @@ The active file is `<local-development-directory>\AI-Workstation-Tray.ps1`. The 
 
 ### Diagnostic timeline and evidence
 
-1. The user confirmed end-to-end v0.8 tray activity: “IT WORKS> he is changing to the C and the typing animations and stuff!” This establishes real inference-driven mascot changes, not merely source inspection.
+1. Testing confirmed end-to-end v0.8 tray activity: “IT WORKS> he is changing to the C and the typing animations and stuff!” This establishes real inference-driven mascot changes, not merely source inspection.
 2. A later tray instance disappeared. `Get-CimInstance Win32_Process` showed no tray process but multiple monitor processes; Windows event query returned no matching event. Root cause unknown. The controller was relaunched with PowerShell output piped to `Tee-Object`; it reappeared and the status window showed services running normally. No captured error was reported.
 3. A minimalist grey UI iteration showed a corrupted square in the mascot PictureBox. `Icon.ToBitmap()` and `Graphics.DrawIcon()` were not sufficient.
-4. User inspected `ready.ico`: six PNG entries (16/24/32/48/64/128 px). Extracting the 128 px PNG bytes directly and opening the resulting PNG showed the correct mascot. A subsequent script replacement displayed the mascot correctly in the grey window.
-5. User requested resizing. The resizable script passed PowerShell syntax parsing, launched and was reported to enlarge the mascot. **Do not infer that Start/Stop was re-tested after this UI change.**
+4. Inspection of `ready.ico` found: six PNG entries (16/24/32/48/64/128 px). Extracting the 128 px PNG bytes directly and opening the resulting PNG showed the correct mascot. A subsequent script replacement displayed the mascot correctly in the grey window.
+5. Resizable-window behaviour was subsequently implemented. The resizable script passed PowerShell syntax parsing, launched and was reported to enlarge the mascot. **Do not infer that Start/Stop was re-tested after this UI change.**
 
 ### Unresolved reliability and QA tasks
 
@@ -490,7 +487,7 @@ The active file is `<local-development-directory>\AI-Workstation-Tray.ps1`. The 
 - Regression-test Start, Stop, operation progress, failure/timeouts, monitor restart, service health, inference activity, and resize during operation.
 - Test repeated resize/close/reopen cycles and long-running stability; then package launch/startup UX.
 
-### Next-session safe test sequence
+### Recommended regression test sequence
 
 1. Verify active file version and the pre-dashboard backup exist (read-only).
 2. Run PowerShell 5.1 parser against active script; report parser errors if any.
@@ -505,9 +502,9 @@ The active file is `<local-development-directory>\AI-Workstation-Tray.ps1`. The 
 
 The public repository is staged separately from the live development directory. Its distributable core is the tray, monitor and service PowerShell scripts, the script-relative VBS launcher, 20 icon assets, example activity JSON, a sanitised `config.example.json`, and public documentation. The older `Start-AI.ps1` launcher is intentionally excluded because it hardcodes a machine-specific Ollama path and does not manage SearXNG.
 
-The public configuration must be copied to `config.json` by the user. `config.json`, runtime status/activity JSON, logs, old UI backups and internal session handovers should not be committed. Verify `.gitignore` with Git before the first commit; a filesystem listing alone does not establish what Git will track.
+The public configuration must be copied to `config.json` by the operator. `config.json`, runtime status/activity JSON, logs, old UI backups and internal session handovers should not be committed. Verify `.gitignore` with Git before the first commit; a filesystem listing alone does not establish what Git will track.
 
-**Reliability incident:** The user reported two unexpected tray exits, both noticed while interacting with a PowerShell Commands window. One captured exception was `System.Management.Automation.PipelineStoppedException` in a `System.Windows.Forms.Timer.OnTick` callback. The current tray source uses a 200 ms WinForms timer. This establishes the location of the observed exception, **not** the initiating cause. The hypothesis of host/pipeline lifecycle interference remains unproven.
+**Reliability incident:** Two unexpected tray exits were reported, both noticed while interacting with a PowerShell Commands window. One captured exception was `System.Management.Automation.PipelineStoppedException` in a `System.Windows.Forms.Timer.OnTick` callback. The current tray source uses a 200 ms WinForms timer. This establishes the location of the observed exception, **not** the initiating cause. The hypothesis of host/pipeline lifecycle interference remains unproven.
 
 **Process inventory:** A later inventory found ten concurrently running monitor processes: three from v0.6, four from v0.7, one from v0.7.1, and two from v0.8.0-dev. A command targeting only matching monitor-script processes printed a stop attempt for all ten. This establishes accumulated orphan/duplicate monitors, but does not prove they caused either tray exit. Always refresh process identity before taking action.
 
