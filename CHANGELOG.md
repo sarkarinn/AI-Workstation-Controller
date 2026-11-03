@@ -2,6 +2,19 @@
 
 This file records implemented changes and observed tests. **Planned** and **unverified** work is labelled explicitly. Dates are local development dates.
 
+## Monitor duplicate-instance protection - 2026-11-03 (unreleased)
+
+**Implemented and committed locally:** `dc0c379` - `Prevent duplicate monitor instances per tray`.
+
+- Added a Windows named mutex scoped to the owning tray's process ID and UTC process-start timestamp.
+- A second monitor launched with the same tray identity exits without replacing or interrupting the original monitor.
+- Mutex ownership is released during normal monitor shutdown; Windows also releases ownership if the process terminates unexpectedly.
+- **Confirmed:** PowerShell syntax validation passed.
+- **Confirmed:** a deliberately launched duplicate monitor exited while the original monitor remained running.
+- **Confirmed:** the tray mascot remained responsive after the duplicate-launch test.
+- **Confirmed:** Git whitespace checks passed and the change was committed as `dc0c379`.
+- **Still unresolved:** intermittent tray crash root cause and dedicated monitor diagnostic logging.
+
 ## Monitor parent-supervision reliability fix — 2026-11-03 (unreleased)
 
 **Implemented and committed locally:** `c01013c` — `Fix orphaned monitor processes with parent supervision`.
@@ -33,7 +46,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - User reported **two** unexpected tray exits; one showed `PipelineStoppedException` originating in a WinForms timer callback.
 - Ten leftover monitor processes across v0.6, v0.7, v0.7.1 and v0.8.0-dev were identified and targeted for termination.
 - A separate-process tray launch appeared to run normally during a short test; no definitive root cause for the tray crash has been established.
-- **Updated 2026-11-03:** monitor orphaning after parent termination is addressed by the tested parent-supervision fix described above. Monitor duplication/single-instance protection and the underlying tray crash remain open. Do not describe this as a stable release.
+- **Updated 2026-11-03:** monitor orphaning after parent termination is addressed by the tested parent-supervision fix described above. Monitor duplication/single-instance protection was subsequently implemented and tested in commit dc0c379; the underlying tray crash remains open. Do not describe this as a stable release.
 
 ## Working UI milestone — 2026-11-03 (v0.8.0-dev directory; v0.8.1-style iteration)
 
