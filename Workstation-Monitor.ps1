@@ -166,40 +166,62 @@ $script:lastInferenceEvent = [datetime]::MinValue
 $lastHeartbeat = [datetime]::MinValue
 $nextHealthCheck = Get-Date
 
-# Discard stale manual/test activity from a previous monitor session.
-try { Publish-Activity '' } catch { }
+# Prevent duplicate monitors belonging to the same tray instance.
+$mutexName = "Local\AIWorkstationMonitor_${ParentProcessId}_${ParentStartUtcTicks}"
+$script:monitorMutex = New-Object System.Threading.Mutex($false, $mutexName)
+$script:ownsMonitorMutex = $false
+try {
+    $script:ownsMonitorMutex = $script:monitorMutex.WaitOne(0, $false)
+} catch [System.Threading.AbandonedMutexException] {
+    $script:ownsMonitorMutex = $true
+}
+if (-not $script:ownsMonitorMutex) {
+    $script:monitorMutex.Dispose()
+    exit 0
+}
 
-while ($true) {
-    # Stop promptly if the tray exits, crashes, or its PID is reused.
-    if (-not (Test-OwnerAlive)) { break }
-    $now = Get-Date
-    Read-OllamaLog
+try {
+    # Discard stale manual/test activity from a previous monitor session.
+    try { Publish-Activity '' } catch { }
 
-    if ($script:inferenceActive) {
-        # A bounded safety timeout prevents a permanently stuck activity icon.
-        # It is not a claim that the Ollama request actually completed.
-        if (($now - $script:lastInferenceEvent).TotalSeconds -gt 120) {
-            $script:inferenceActive = $false
-            $script:inferenceState = ''
-            try { Publish-Activity '' } catch { }
-        } elseif (($now - $lastHeartbeat).TotalSeconds -ge 3) {
-            try { Publish-Activity $script:inferenceState; $lastHeartbeat = $now } catch { }
-        }
-    }
+    while ($true) {
+        # Stop promptly if the tray exits, crashes, or its PID is reused.
+        if (-not (Test-OwnerAlive)) { break }
+        $now = Get-Date
+        Read-OllamaLog
 
-    if ($now -ge $nextHealthCheck) {
-        $nextHealthCheck = $now.AddSeconds($healthInterval)
-        try {
-            $status = [ordered]@{
-                Ollama = Test-Endpoint $ollamaUrl 'models'
-                WebUI = Test-Endpoint $webuiUrl 'Open WebUI'
-                SearXNG = Test-Endpoint $searxUrl 'SearXNG'
-                CheckedAt = (Get-Date).ToString('o')
+        if ($script:inferenceActive) {
+            # A bounded safety timeout prevents a permanently stuck activity icon.
+            # It is not a claim that the Ollama request actually completed.
+            if (($now - $script:lastInferenceEvent).TotalSeconds -gt 120) {
+                $script:inferenceActive = $false
+                $script:inferenceState = ''
+                try { Publish-Activity '' } catch { }
+            } elseif (($now - $lastHeartbeat).TotalSeconds -ge 3) {
+                try { Publish-Activity $script:inferenceState; $lastHeartbeat = $now } catch { }
             }
-            Write-JsonSnapshot $statusPath $status
-        } catch {
-            # A health-check failure must not terminate activity monitoring.
         }
+
+        if ($now -ge $nextHealthCheck) {
+            $nextHealthCheck = $now.AddSeconds($healthInterval)
+            try {
+                $status = [ordered]@{
+                    Ollama = Test-Endpoint $ollamaUrl 'models'
+                    WebUI = Test-Endpoint $webuiUrl 'Open WebUI'
+                    SearXNG = Test-Endpoint $searxUrl 'SearXNG'
+                    CheckedAt = (Get-Date).ToString('o')
+                }
+                Write-JsonSnapshot $statusPath $status
+            } catch {
+                # A health-check failure must not terminate activity monitoring.
+            }
+        }
+        Start-Sleep -Milliseconds 500
     }
-    Start-Sleep -Milliseconds 500
+
+} finally {
+    if ($script:ownsMonitorMutex) {
+        $script:monitorMutex.ReleaseMutex()
+    }
+    $script:monitorMutex.Dispose()
 }
