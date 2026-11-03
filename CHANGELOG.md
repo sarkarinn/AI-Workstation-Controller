@@ -2,6 +2,17 @@
 
 This file records implemented changes and observed tests. **Planned** and **unverified** work is labelled explicitly. Dates are local development dates.
 
+## Tray diagnostic logging - 2026-11-03 (unreleased)
+
+**Implemented and committed locally:** `5941030` - `Add tray diagnostic logging and timer exception handling`.
+
+- Added `Write-TrayError` to record exception details in the ignored local `Workstation-Tray-Errors.log` file.
+- Added an outer try/catch around the Windows Forms timer callback to log catchable exceptions without raising a second error from the logger.
+- **Confirmed:** PowerShell syntax validation and Git whitespace checks passed.
+- **Confirmed:** the updated tray launched, displayed the mascot and status window, and retained the correct monitor parent-child relationship.
+- **Confirmed:** controlled logger and isolated Windows Forms timer tests successfully recorded exception details.
+- **Still unresolved:** the original intermittent `PipelineStoppedException` root cause. The isolated test does not establish that every timer failure can be caught or that the controller is crash-free.
+
 ## Monitor duplicate-instance protection - 2026-11-03 (unreleased)
 
 **Implemented and committed locally:** `dc0c379` - `Prevent duplicate monitor instances per tray`.
