@@ -526,3 +526,93 @@ The public configuration must be copied to `config.json` by the operator. `confi
 - Live health snapshots continued updating; no new monitor diagnostic errors were observed after relaunch.
 - Remaining limitations: the original intermittent PipelineStoppedException has no confirmed root cause or fix; activity-event behaviour, failure paths, and long-duration stability require further testing.
 
+
+## Tray lifecycle diagnostics validation (2026-11-03)
+
+### Candidate validation
+
+- Added C# lifecycle diagnostics to the isolated tray candidate.
+- Registered AppDomain UnhandledException and ProcessExit handlers.
+- Added explicit startup, message-loop, exit and cleanup lifecycle events.
+- Removed WinForms ThreadException interception to avoid changing default UI exception handling.
+- Preserved the original tray script unchanged.
+- PowerShell syntax and UTF-8 BOM checks passed.
+- C# helper compilation and isolated logging tests passed.
+
+### Live regression results
+
+- Candidate launched successfully three consecutive times.
+- All three instances acquired the single-instance mutex.
+- All three entered the Windows Forms message loop.
+- All three exited normally.
+- All three completed monitor cleanup.
+- All three recorded PROCESS_EXIT.
+- No orphan tray or monitor processes remained after shutdown.
+- Ollama, Open WebUI and SearXNG remained running.
+- Mascot and status UI behaved normally.
+
+### Exception handling tests
+
+- Isolated PowerShell exception boundary test passed.
+- Controlled exception details were written to the diagnostic log.
+- Separate Windows Forms timer harness successfully caught a controlled Tick event exception.
+- Timer test message loop returned normally.
+- These tests validate the exception-handling pattern, not reproduction of the original PipelineStoppedException.
+
+### Remaining work
+
+- Review and approve the candidate for installation.
+- Preserve a recoverable pre-installation backup.
+- Test the installed candidate under normal interactive use.
+- Investigate the original intermittent PipelineStoppedException if it recurs.
+- Conduct longer-duration stability testing.
+- Do not declare the controller stable solely on the basis of successful lifecycle tests.
+
+## Lifecycle diagnostics installation validation (2026-11-03)
+
+### Installation
+
+- Reviewed and approved the lifecycle-instrumented tray candidate.
+- Verified the original tray script and pre-lifecycle backup were byte-for-byte identical before installation.
+- Confirmed no tray instances were running before installation.
+- Installed AI-Workstation-Tray.candidate.ps1 as AI-Workstation-Tray.ps1.
+- Verified installed SHA256 matched the tested candidate:
+  22416FC1CD3192C2A1F618A2FFB61047EA3DCBE2CEAA5C8698EF96D728F53977
+- Installed PowerShell syntax validation passed.
+- Pre-lifecycle rollback backup retained.
+
+### Installed-version validation
+
+- Launched through the normal Launch-AI-Workstation.vbs entry point.
+- Lifecycle diagnostics initialised successfully.
+- Single-instance mutex acquired successfully.
+- Windows Forms message loop entered normally.
+- Monitor process launched and was correctly parented to the tray process.
+- Ollama confirmed Running.
+- Open WebUI confirmed Running.
+- SearXNG confirmed Running.
+- Health snapshot was fresh at the time of inspection.
+- Tray icon and mascot interface operated normally during interactive testing.
+- No UI problems observed during this test.
+
+### Remaining work
+
+- Complete normal shutdown testing of the installed version.
+- Verify lifecycle cleanup and absence of orphan processes.
+- Continue longer-duration stability testing.
+- Monitor for recurrence of the original PipelineStoppedException.
+- Original intermittent failure remains without a confirmed root cause or definitive fix.
+- Retain rollback backup until installed-version validation is complete.
+
+### Installed-version shutdown validation
+
+- Installed controller PID 15104 exited through the normal tray menu.
+- EXIT_REQUESTED recorded successfully.
+- MESSAGE_LOOP_RETURN recorded successfully.
+- CLEANUP_BEGIN recorded successfully.
+- CLEANUP_COMPLETE recorded successfully.
+- PROCESS_EXIT recorded successfully.
+- All five lifecycle events occurred in the expected order.
+- No orphan tray or monitor processes remained.
+- AI services were left running.
+- Normal installed-version startup and shutdown validation passed.

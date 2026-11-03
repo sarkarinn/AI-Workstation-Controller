@@ -5,6 +5,81 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $root = $PSScriptRoot
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+public static class AIWorkstationTrayLifecycleDiagnostics
+{
+    private static readonly object Sync = new object();
+    private static string LogPath;
+    private static bool Initialized;
+
+    public static void Initialize(string path)
+    {
+        lock (Sync)
+        {
+            if (Initialized) return;
+
+            LogPath = path;
+            AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+            Initialized = true;
+        }
+
+        Write("DIAGNOSTICS_INITIALIZED", "Diagnostic event handlers registered.");
+    }
+
+    public static void Write(string eventName, string details)
+    {
+        try
+        {
+            lock (Sync)
+            {
+                if (String.IsNullOrEmpty(LogPath)) return;
+
+                string clean = (details ?? "").Replace("\r", " ").Replace("\n", " | ");
+                string entry = String.Format(
+                    "[{0}] PID={1} EVENT={2} DETAILS={3}",
+                    DateTime.UtcNow.ToString("o"),
+                    Process.GetCurrentProcess().Id,
+                    eventName,
+                    clean
+                );
+
+                File.AppendAllText(
+                    LogPath,
+                    entry + Environment.NewLine,
+                    new UTF8Encoding(false)
+                );
+            }
+        }
+        catch
+        {
+            // Diagnostic failures must never interrupt the controller.
+        }
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        string details = "IsTerminating=" + e.IsTerminating +
+            "; Exception=" + (e.ExceptionObject == null ? "<null>" : e.ExceptionObject.ToString());
+
+        Write("APPDOMAIN_UNHANDLED_EXCEPTION", details);
+    }
+
+    private static void OnProcessExit(object sender, EventArgs e)
+    {
+        Write("PROCESS_EXIT", "AppDomain ProcessExit event.");
+    }
+
+}
+'@ -ReferencedAssemblies @('System.dll') -ErrorAction Stop
+
 function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
@@ -70,6 +145,9 @@ if (-not $script:ownsInstance) {
     $script:instanceMutex.Dispose()
     exit 0
 }
+
+[AIWorkstationTrayLifecycleDiagnostics]::Initialize((Join-Path $root 'Workstation-Tray-Lifecycle.log'))
+[AIWorkstationTrayLifecycleDiagnostics]::Write('TRAY_STARTUP', 'Tray instance acquired single-instance mutex.')
 
 # Log unexpected tray exceptions. Logging failures must not crash the UI.
 function Write-TrayError {
@@ -666,7 +744,7 @@ $timer.add_Tick({
     }
 })
 
-$exitItem.add_Click({ $context.ExitThread() })
+$exitItem.add_Click({ [AIWorkstationTrayLifecycleDiagnostics]::Write("EXIT_REQUESTED", "Exit menu selected."); $context.ExitThread() })
 try {
     # Bind the monitor to this exact tray process (PID plus creation time).
     $trayStartUtcTicks = (Get-Process -Id $PID -ErrorAction Stop).StartTime.ToUniversalTime().Ticks
@@ -675,8 +753,16 @@ try {
     Update-View
     $tray.Visible = $true
     $timer.Start()
-    [System.Windows.Forms.Application]::Run($context)
+    [AIWorkstationTrayLifecycleDiagnostics]::Write('MESSAGE_LOOP_ENTER', 'Entering Windows Forms message loop.')
+    try {
+        [System.Windows.Forms.Application]::Run($context)
+        [AIWorkstationTrayLifecycleDiagnostics]::Write('MESSAGE_LOOP_RETURN', 'Windows Forms message loop returned normally.')
+    } catch {
+        [AIWorkstationTrayLifecycleDiagnostics]::Write('MESSAGE_LOOP_EXCEPTION', $_.ToString())
+        throw
+    }
 } finally {
+    [AIWorkstationTrayLifecycleDiagnostics]::Write('CLEANUP_BEGIN', 'Tray cleanup started.')
     $timer.Stop()
     if ($script:monitor -and -not $script:monitor.HasExited) {
         Stop-Process -Id $script:monitor.Id -Force -ErrorAction SilentlyContinue
@@ -688,4 +774,5 @@ try {
     foreach ($icon in $script:mascotIcons.Values) { $icon.Dispose() }
     if ($script:ownsInstance) { $script:instanceMutex.ReleaseMutex() }
     $script:instanceMutex.Dispose()
+    [AIWorkstationTrayLifecycleDiagnostics]::Write('CLEANUP_COMPLETE', 'Tray cleanup finished.')
 }
