@@ -1,7 +1,30 @@
 # AI Workstation Monitor v0.8.0-dev - Windows PowerShell 5.1
 # Independent service-health monitor and Ollama diagnostic activity reader.
 # The tray owns this process. All paths are relative to this script.
+param(
+    [int]$ParentProcessId = 0,
+    [long]$ParentStartUtcTicks = 0
+)
+
 $ErrorActionPreference = 'Stop'
+
+# The monitor must be launched by its owning tray, not as a standalone worker.
+if ($ParentProcessId -le 0 -or $ParentStartUtcTicks -le 0) {
+    Write-Error 'Monitor requires a parent process ID and creation-time token.'
+    exit 1
+}
+
+function Test-OwnerAlive {
+    try {
+        $owner = Get-Process -Id $ParentProcessId -ErrorAction Stop
+        return ($owner.StartTime.ToUniversalTime().Ticks -eq $ParentStartUtcTicks)
+    } catch {
+        return $false
+    }
+}
+
+# Do not touch shared runtime files if the tray already exited.
+if (-not (Test-OwnerAlive)) { exit 0 }
 
 function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
@@ -147,6 +170,8 @@ $nextHealthCheck = Get-Date
 try { Publish-Activity '' } catch { }
 
 while ($true) {
+    # Stop promptly if the tray exits, crashes, or its PID is reused.
+    if (-not (Test-OwnerAlive)) { break }
     $now = Get-Date
     Read-OllamaLog
 

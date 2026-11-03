@@ -644,7 +644,10 @@ $timer.add_Tick({
 
 $exitItem.add_Click({ $context.ExitThread() })
 try {
-    $script:monitor = Start-HiddenScript $monitorScript ''
+    # Bind the monitor to this exact tray process (PID plus creation time).
+    $trayStartUtcTicks = (Get-Process -Id $PID -ErrorAction Stop).StartTime.ToUniversalTime().Ticks
+    $monitorArguments = '-ParentProcessId ' + $PID + ' -ParentStartUtcTicks ' + $trayStartUtcTicks
+    $script:monitor = Start-HiddenScript $monitorScript $monitorArguments
     Update-View
     $tray.Visible = $true
     $timer.Start()
