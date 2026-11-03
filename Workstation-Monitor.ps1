@@ -26,6 +26,17 @@ function Test-OwnerAlive {
 # Do not touch shared runtime files if the tray already exited.
 if (-not (Test-OwnerAlive)) { exit 0 }
 
+function Write-MonitorError {
+    param([System.Management.Automation.ErrorRecord]$ErrorRecord)
+    try {
+        $e = $ErrorRecord.Exception
+        $entry = "[{0}] {1}: {2}`r`nPosition: {3}`r`nScriptStack: {4}`r`nExceptionStack: {5}`r`n" -f (Get-Date).ToString("o"), $e.GetType().FullName, $e.Message, $ErrorRecord.InvocationInfo.PositionMessage, $ErrorRecord.ScriptStackTrace, $e.StackTrace
+        Add-Content -LiteralPath (Join-Path $PSScriptRoot "Workstation-Monitor-Errors.log") -Value $entry -Encoding UTF8 -ErrorAction Stop
+    } catch {
+        # Diagnostic logging must never interrupt monitoring.
+    }
+}
+
 function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
@@ -148,7 +159,7 @@ function Read-OllamaLog {
 }
 
 try { $settings = Read-WorkstationConfig }
-catch { Write-Error $_.Exception.Message; exit 1 }
+catch { Write-MonitorError -ErrorRecord $_; Write-Error $_.Exception.Message; exit 1 }
 
 $statusPath = Join-Path $PSScriptRoot 'Workstation-Status.json'
 $activityPath = Join-Path $PSScriptRoot 'Workstation-Activity.json'
@@ -165,6 +176,7 @@ $script:inferenceState = ''
 $script:lastInferenceEvent = [datetime]::MinValue
 $lastHeartbeat = [datetime]::MinValue
 $nextHealthCheck = Get-Date
+$lastHealthError = $null
 
 # Prevent duplicate monitors belonging to the same tray instance.
 $mutexName = "Local\AIWorkstationMonitor_${ParentProcessId}_${ParentStartUtcTicks}"
@@ -212,13 +224,22 @@ try {
                     CheckedAt = (Get-Date).ToString('o')
                 }
                 Write-JsonSnapshot $statusPath $status
+                $lastHealthError = $null
             } catch {
-                # A health-check failure must not terminate activity monitoring.
+                # Log distinct failures without interrupting activity monitoring.
+                $healthError = $_.Exception.GetType().FullName + ": " + $_.Exception.Message
+                if ($healthError -ne $lastHealthError) {
+                    Write-MonitorError -ErrorRecord $_
+                    $lastHealthError = $healthError
+                }
             }
         }
         Start-Sleep -Milliseconds 500
     }
 
+} catch {
+    Write-MonitorError -ErrorRecord $_
+    throw
 } finally {
     if ($script:ownsMonitorMutex) {
         $script:monitorMutex.ReleaseMutex()
