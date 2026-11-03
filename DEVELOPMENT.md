@@ -513,3 +513,16 @@ The public configuration must be copied to `config.json` by the operator. `confi
 **Next engineering work:** capture the complete controller startup/exit path and timer exception details; review event handlers and host/pipeline lifetime; add diagnostic logging that survives abnormal exits; enforce monitor single-instance/ownership and robust cleanup; then run repeated interactive and long-duration tests. Preserve the working grey UI and live mascot while making targeted changes.
 
 **Release gate:** inspect Git's staged file list, ensure no sensitive paths/secrets, verify first-run instructions on a separate machine if possible, select a licence with appropriate asset rights, and do not call the build stable until the crash and monitor lifecycle issues are resolved or clearly disclosed.
+
+## Monitor reliability checkpoint (2026-11-03)
+
+- Monitor ownership supervision and duplicate-monitor protection were implemented in earlier commits.
+- Tray diagnostic logging and timer exception handling were added in commit 5941030.
+- Monitor diagnostic logging and duplicate health-error suppression were added in commit 01977d6.
+- Monitor logging records configuration failures, unexpected main-loop exceptions, and distinct health-check failures.
+- Repeated identical health-check errors are suppressed until a successful check resets suppression or a different error occurs.
+- Validation: PowerShell 5.1 syntax passed; isolated logger and actual health-handler tests passed; staged whitespace check passed.
+- Live regression: normal tray exit stopped its monitor; relaunch produced one tray and one correctly parented monitor; Ollama, Open WebUI and SearXNG reported Running.
+- Live health snapshots continued updating; no new monitor diagnostic errors were observed after relaunch.
+- Remaining limitations: the original intermittent PipelineStoppedException has no confirmed root cause or fix; activity-event behaviour, failure paths, and long-duration stability require further testing.
+
