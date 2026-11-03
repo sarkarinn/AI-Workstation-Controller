@@ -71,6 +71,26 @@ if (-not $script:ownsInstance) {
     exit 0
 }
 
+# Log unexpected tray exceptions. Logging failures must not crash the UI.
+function Write-TrayError {
+    param([System.Management.Automation.ErrorRecord]$ErrorRecord)
+    try {
+        $logPath = Join-Path $root 'Workstation-Tray-Errors.log'
+        $timestamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
+        $details = @(
+            "[$timestamp] Tray exception"
+            "Type: $($ErrorRecord.Exception.GetType().FullName)"
+            "Message: $($ErrorRecord.Exception.Message)"
+            "Position: $($ErrorRecord.InvocationInfo.PositionMessage)"
+            "Script stack: $($ErrorRecord.ScriptStackTrace)"
+            "Exception stack: $($ErrorRecord.Exception.StackTrace)"
+            '---'
+        ) -join [Environment]::NewLine
+        [System.IO.File]::AppendAllText($logPath, $details + [Environment]::NewLine)
+    } catch {
+        # Never raise a second exception from the logger.
+    }
+}
 function Start-HiddenScript([string]$Path, [string]$ExtraArguments) {
     $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $Path + '" ' + $ExtraArguments
     Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WindowStyle Hidden -PassThru
@@ -561,6 +581,7 @@ $form.add_FormClosing({
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 200
 $timer.add_Tick({
+    try {
     $now = Get-Date
     # Read status at most once per second; animate smoothly five times a second.
     if (($now - $script:lastMonitorRead).TotalMilliseconds -ge 1000) {
@@ -640,6 +661,9 @@ $timer.add_Tick({
     }
     Read-ActivitySignal
     Update-View
+    } catch {
+        Write-TrayError -ErrorRecord $_
+    }
 })
 
 $exitItem.add_Click({ $context.ExitThread() })
