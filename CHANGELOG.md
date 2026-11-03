@@ -2,6 +2,20 @@
 
 This file records implemented changes and observed tests. **Planned** and **unverified** work is labelled explicitly. Dates are local development dates.
 
+## Monitor parent-supervision reliability fix — 2026-11-03 (unreleased)
+
+**Implemented and committed locally:** `c01013c` — `Fix orphaned monitor processes with parent supervision`.
+
+- The tray passes its own process ID and UTC process-start timestamp to `Workstation-Monitor.ps1` at launch.
+- The monitor requires these arguments, checks the original parent at startup and on each monitoring-loop iteration, and exits when the original tray process is gone.
+- Matching both PID and creation timestamp prevents a reused Windows PID from being mistaken for the original tray.
+- PowerShell syntax validation passed for the tray, monitor and service scripts before runtime testing.
+- **Confirmed:** modified tray launched and displayed its mascot; monitor received the expected PID and timestamp arguments.
+- **Confirmed:** after the tray was forcibly terminated, the monitor process exited automatically.
+- **Confirmed:** normal tray Exit left no matching tray or monitor PowerShell processes running.
+- Git review showed only the tray and monitor scripts changed (29 insertions, 1 deletion). Commit `c01013c` was created successfully and the working tree was subsequently verified clean.
+- **Still unresolved:** root cause of intermittent tray exits (`PipelineStoppedException` observed previously), monitor-side single-instance protection, and dedicated monitor diagnostic logging. These tests do not establish general crash-free operation.
+
 ## Public repository preparation — 2026-11-03 (unreleased)
 
 - Prepared a separate staging directory for a public source distribution.
@@ -10,14 +24,16 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - Created `.gitignore` rules for personal configuration, logs, generated status/activity files, backups and editor metadata.
 - Excluded legacy `Start-AI.ps1` and the internal `SESSION-HANDOVER.md` from the public distribution.
 - Reworked the public README for installation, configuration, known limitations and security.
-- **Not yet done:** first Git commit, public upload, clean-machine installation test, release tag or licence selection.
+- Established the Git development workspace at `E:\Git\GitHub\AI-Workstation-Controller`, separate from the preserved working installation at `E:\Ollama\Launchers\v0.8.0-dev`.
+- **Local commits created:** `80faa41` (initial public beta baseline), `8c64d20` (separate public development guide from private coaching notes), and `c01013c` (monitor parent supervision).
+- **Not yet done:** public GitHub upload, clean-machine installation test, release tag or licence selection.
 
-### Reliability investigation (unresolved)
+### Reliability investigation (partially resolved)
 
 - User reported **two** unexpected tray exits; one showed `PipelineStoppedException` originating in a WinForms timer callback.
 - Ten leftover monitor processes across v0.6, v0.7, v0.7.1 and v0.8.0-dev were identified and targeted for termination.
-- A separate-process tray launch appeared to run normally during a short test; no definitive root cause or permanent fix has been established.
-- Monitor duplication and abnormal-exit handling remain known defects. Do not describe this as a stable release.
+- A separate-process tray launch appeared to run normally during a short test; no definitive root cause for the tray crash has been established.
+- **Updated 2026-11-03:** monitor orphaning after parent termination is addressed by the tested parent-supervision fix described above. Monitor duplication/single-instance protection and the underlying tray crash remain open. Do not describe this as a stable release.
 
 ## Working UI milestone — 2026-11-03 (v0.8.0-dev directory; v0.8.1-style iteration)
 
@@ -33,7 +49,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - `Update-StatusLayout` handles resizing; `Set-OperationLayout` accounts for progress-panel expansion; PictureBox scales up to 128 × 128.
 - Existing status polling, inference activity state, service controls and progress logic are retained in source, but full regression has not been run against the final UI build.
 
-**Outstanding:** unexpected tray exit without matching Windows event; orphan monitor processes; monitor single-instance protection; error logging; latest UI Start/Stop and progress regression; production packaging. Do not label this a stable release.
+**Outstanding at this milestone:** unexpected tray exit without matching Windows event; orphan monitor processes; monitor single-instance protection; error logging; latest UI Start/Stop and progress regression; production packaging. **Later update:** orphan-monitor handling was implemented and tested in commit `c01013c`; the other items remain open unless independently verified.
 
 **Rollback:** `v0.7.1` remains preserved; `AI-Workstation-Tray.pre-dashboard.ps1` (local backup, not distributed) preserves the earlier pre-grey-window tray UI.
 
@@ -57,6 +73,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - Tray loads the 20 named mascot `.ico` assets from its local `icons` directory.
 - Tray launches one monitor child at startup and stops that child in its `finally` cleanup path.
 - Tray has its own named mutex to prevent multiple tray controllers.
+- **Later update:** the monitor also validates its owning tray's PID and creation timestamp; see commit `c01013c` above.
 
 ### Confirmed runtime tests
 
@@ -87,7 +104,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - Dedicated monitor diagnostic log and useful runtime error reporting.
 - Monitor child restart/liveness policy.
 - Robust concurrent-request, cancellation, log-rotation, same-length replacement, missed completion and Ollama-restart handling.
-- Full regression test of v0.8 Start, Stop, tray Exit and status UI.
+- Full regression test of v0.8 Start, Stop, tray Exit and status UI. **Later update:** Start/Stop was tested after Git migration and normal tray Exit was verified for commit `c01013c`; comprehensive regression remains outstanding.
 - Public release packaging and cross-machine portability.
 
 ### Architecture decision
