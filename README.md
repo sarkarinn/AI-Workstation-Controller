@@ -8,13 +8,24 @@ A lightweight **Windows system-tray controller** for a local AI workstation powe
 
 ## Project direction
 
-The long-term aim is a Ninite-style experience for self-hosted AI. Choose capabilities such as local inference, web research, speech, or document memory. A curated catalogue should then identify compatible tools, reuse suitable installations, and show what needs to be added before applying changes.
+The goal is a lightweight, modular workstation where local AI can do practical work: research a question, modify and test software, or operate tools in a controlled environment.
 
-- **AI Capability Compiler** is a separate early prototype. Its read-only preview covers Ollama, Open WebUI, and SearXNG and flags existing installations as candidates for reuse. The next milestone is checking compatibility before recommending reuse. A small Docker Compose installer pilot would follow.
-- **AI Workstation Controller** is the Windows tray app. The beta manages the existing three-service stack. Over time, the controller should be able to manage other registered services and Compose stacks through optional integrations, with health checks and dependency-aware start and stop.
-- **AI tool integration** is a separate layer. API or MCP adapters and client configuration should make installed capabilities usable by AI interfaces and model backends, including options beyond Ollama and Open WebUI.
+- **AI Workstation Controller (AWC)** is the Windows tray app. The current beta manages native Ollama and existing Open WebUI and SearXNG containers. Future service integrations should be optional and preserve support for existing native installations.
+- **AI Capability Compiler (ACC)** is a separate early prototype for a Ninite-style setup experience. Users would select capabilities from a small catalogue. ACC would check compatibility, reuse suitable installations, and preview changes before installing and configuring missing components, preferably with Docker where practical.
+- **AI tool integration** connects agents to installed capabilities through APIs or MCP. It is separate from installation and service management and should support more than one model backend or interface.
 
-The project aims to stay lightweight and modular, with optional capabilities, trusted releases, and explicit choices about networking and data storage. The catalogue, automated installation, and broader integrations are roadmap work.
+### Next research milestone
+
+A local feasibility pilot used OpenCode and Ollama to edit a small JavaScript exercise. An independent run of the original test passed. The next experiment is a user-controlled, disposable Linux VM that can run Docker Engine. The agent would work in one guest workspace and run an agreed check, with inference on the host and no unrestricted access to host files or controls. Guest isolation and agent-run validation are still to be demonstrated.
+
+### Longer-term research
+
+- **Practical coding and computer use:** build and test projects and operate applications, using APIs where available and graphical controls where needed. Agent-led VM provisioning comes after the guest workflow is proven.
+- **Persistent learning and research:** retain sources, uncertainty, experiments, and corrections in an inspectable journal that later sessions can retrieve. This is persistent knowledge retrieval, separate from model training.
+- **Voice and games:** explore speech input and output for useful tasks. An AI co-op player in Project Zomboid is a research example. Compare a game-specific mod or API with an agent operating a separate game client. Graphics, real-time control, and multiplayer feasibility need testing.
+- **A curated catalogue:** evaluate capabilities such as document knowledge, image generation, webpage extraction, and speech for licensing, trusted distribution, resource needs, data persistence, and actual end-to-end usefulness.
+
+These are research directions. The portable controller beta remains the supported scope described below.
 
 ## Features
 
