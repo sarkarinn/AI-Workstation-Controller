@@ -1,0 +1,21 @@
+﻿# Personal configuration
+/config.json
+# Runtime files
+*.log
+/Workstation-Status.json
+/Workstation-Activity.json
+# Private development notes
+/SESSION-HANDOVER.md
+# Backups and temporary files
+*.pre-dashboard.ps1
+*.bak
+*.tmp
+*~
+# Editor files
+.vscode/
+.idea/
+# Windows metadata
+Thumbs.db
+Desktop.ini
+backups/
+runtime/
