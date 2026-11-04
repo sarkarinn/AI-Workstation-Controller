@@ -15,59 +15,31 @@ A lightweight **Windows system-tray controller** for a local AI workstation powe
 
 The controller **does not install** Ollama or Docker Desktop, create Docker containers, or start Docker Desktop automatically.
 
-## Requirements
+## Before you start
 
-- Windows 10 or 11, with **Windows PowerShell 5.1**.
-- A working Ollama executable on Windows and an appropriate local model installation.
-- Docker Desktop running, with **pre-created** Open WebUI and SearXNG containers.
-- The Docker command available to PowerShell, and the configured container ports published on the host.
-- Permission to start/stop the configured services.
+You need Windows 10 or 11 and Windows PowerShell 5.1. The current beta manages an existing AI stack. Set up these components first:
 
-This project has been tested on one Windows workstation; installation on a clean second machine has **not** yet been verified.
+1. Install [Ollama for Windows](https://docs.ollama.com/windows) and download a model you want to use.
+2. Install and start [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/).
+3. Create an [Open WebUI container](https://docs.openwebui.com/getting-started/quick-start/) using its Docker instructions for Ollama running on the Windows host. Name the container open-webui and publish container port 8080 to a fixed host port such as 3000.
+4. Create a [SearXNG container](https://docs.searxng.org/admin/installation-docker.html). Name the container searxng and publish container port 8080 to a fixed host port such as 8080.
+
+If your containers already use those names, the launcher detects their published host ports. This beta has been tested on one Windows workstation. A clean-machine install is still unverified.
 
 ## Quick start
 
 1. Download or clone this repository into a folder of your choice.
-2. Copy **`config.example.json`** to **`config.json`** in that same folder.
-3. Edit `config.json` to specify your actual Ollama executable, models directory, Docker container names and published ports. Do **not** commit your `config.json`.
-4. Confirm that Docker Desktop is running and both containers already exist. Confirm Ollama can start normally on your computer.
-5. Double-click **`Launch-AI-Workstation.vbs`** to launch the controller without a console window. Alternatively, from PowerShell in the project folder:
+2. With Docker Desktop running, double-click **Launch-AI-Workstation.vbs**. On first launch, the controller finds Ollama and checks the existing open-webui and searxng containers. If Ollama is installed in a custom location, browse to ollama.exe when prompted.
+3. Open **Status** from the robot icon in the Windows notification area and select **Start**.
 
-   ```powershell
-   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ".\AI-Workstation-Tray.ps1"
-   ```
+The controller saves the detected settings automatically. It uses the published host port for 8080/tcp on each container and the default Ollama model folder unless OLLAMA_MODELS is set. For custom container names or other advanced settings, use the configuration template. An existing config.json takes precedence.
 
-6. Find the mascot in the Windows notification area. Open the status window and use its controls to manage services. Use **Exit controller** to close the tray without intentionally stopping the AI services.
+Use **Exit controller** to close the tray while leaving the services running. Use **Stop** to stop the configured services. Keep your local config.json private.
 
-**Note:** The launcher runs a local PowerShell script with a process-scoped execution-policy bypass. Inspect downloaded scripts before running them; do not globally weaken your PowerShell execution policy.
+If Open WebUI cannot reach Ollama, check the host-to-container connection in the Open WebUI setup guide. Changing Ollama's bind address from loopback to all interfaces can expose its API to other devices, depending on your firewall and network configuration.
 
-### Configuration example
+The launcher uses a PowerShell execution-policy bypass for that process only. If startup fails, see the troubleshooting section below for a visible PowerShell launch.
 
-The repository contains `config.example.json`. After copying it to `config.json`, replace the placeholder paths with paths on **your** computer. The example uses:
-
-```json
-{
-  "ollama": {
-    "executable": "C:\\Path\\To\\Ollama\\ollama.exe",
-    "models": "C:\\Path\\To\\Ollama\\models",
-    "host": "127.0.0.1",
-    "port": 11434
-  },
-  "docker": {
-    "webui_container": "open-webui",
-    "searxng_container": "searxng"
-  },
-  "interface": {
-    "webui_port": 3000,
-    "searxng_port": 8080
-  },
-  "monitor": {
-    "interval_seconds": 5
-  }
-}
-```
-
-The controller reads `config.json` from its own folder. `127.0.0.1` is a conservative local-only example binding; a Docker/container arrangement that requires cross-host access may need different networking. Binding Ollama to `0.0.0.0` can expose its API to other devices, depending on your firewall and network configuration.
 
 ## Project files
 
@@ -77,7 +49,7 @@ The controller reads `config.json` from its own folder. `127.0.0.1` is a conserv
 | `Workstation-Service.ps1` | Service start/stop operations |
 | `Workstation-Monitor.ps1` | Health checks and Ollama activity observation |
 | `Launch-AI-Workstation.vbs` | Script-relative, hidden-console launcher |
-| `config.example.json` | Safe configuration template; copy to `config.json` |
+| `config.example.json` | Optional configuration template for advanced settings; copy to `config.json` |
 | `icons/` | Twenty mascot `.ico` states |
 | `Workstation-Activity.example.json` | Example of the activity JSON contract |
 | `DEVELOPMENT.md` | Architecture and engineering notes |
@@ -101,7 +73,7 @@ The ICO assets include embedded PNG images at several sizes. The larger status-w
 
 ## Troubleshooting
 
-- **No tray icon:** Check the notification-area overflow menu; verify `config.json` exists and contains valid paths/ports. Try launching from a visible PowerShell window to see startup errors.
+- **No tray icon:** Check the notification-area overflow menu; verify `config.json` exists and contains valid paths/ports. From the project folder, run `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ".\AI-Workstation-Tray.ps1"` in PowerShell to see startup errors.
 - **Service fails to start:** Confirm Docker Desktop is running, the named containers exist, the configured Ollama executable exists, and the ports are available.
 - **Mascot doesn't animate during inference:** Activity depends on the diagnostic output generated by the particular Ollama build and launch mode; it is not guaranteed for every model or logging configuration.
 - **PowerShell shows `>>`:** Press `Ctrl+C` to cancel an incomplete pasted command, then paste a complete command.
