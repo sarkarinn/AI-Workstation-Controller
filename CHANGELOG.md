@@ -7,6 +7,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - AI-Lab verified Ubuntu VM boot through Docker Compose, persistence after container recreation, and disposable cleanup with an exported file retained.
 - AI-Lab-Conductor returned an actual passing guest test from one request in an isolated Open WebUI chat. It also verified local job status and cooperative cancellation.
 - The Mem0 pilot verified local embeddings, scoped recall and application in a fresh Ubuntu job, fallback when memory was unavailable, and a cold backup restore with readable JSON export. The custom journal prototype was archived.
+- The separate ACC installer-preview prototype was archived.
 - These milestones are separate from the portable AWC release.
 
 ## Source beta candidate - 2026-11-04

@@ -11,7 +11,7 @@ A lightweight **Windows system-tray controller** for a local AI workstation powe
 The portable Windows controller manages Ollama, Open WebUI, and SearXNG. The wider project is building an optional workspace where a local AI can do useful work, keep results, and draw on relevant past experience.
 
 - **AI Workstation Controller (AWC)** manages the existing workstation services. The portable Windows beta is the current release.
-- **AI Capability Compiler (ACC)** is a separate prototype for previewing capability installation and reuse.
+- **AI Capability Compiler (ACC)** is an archived installer-preview prototype.
 - **AI-Lab** gives the agent an Ubuntu VM launched through Docker Compose and QEMU. Persistent labs keep their disk. Disposable labs discard their working disk when closed, and selected exports can survive outside it.
 - **AI-Lab-Conductor** starts the lab, runs a bounded job, and returns the test output and diff. An isolated Open WebUI test showed that one chat request can start a powered-off lab and receive the real result in the original reply.
 
