@@ -73,7 +73,7 @@ The development directory is:
 
 `<local-development-directory>`
 
-Scripts use `$PSScriptRoot` to locate their companion files. Keep the monitor, tray, configuration, icon directory, logs and runtime JSON together unless the path contract is deliberately changed.
+Scripts use `$PSScriptRoot` to locate their companion files. Keep the monitor, tray, configuration and icon directory under the installation root. The scripts create runtime/ under that root for logs, status and activity snapshots.
 
 | File | Purpose and lifecycle |
 |---|---|
@@ -82,12 +82,12 @@ Scripts use `$PSScriptRoot` to locate their companion files. Keep the monitor, t
 | `Workstation-Monitor.ps1` | Long-running child process. Independently polls service endpoints and tails Ollama diagnostics; atomically publishes status and activity JSON. |
 | `config.json` | Machine-specific configuration shared by the scripts. |
 | `icons\*.ico` | State-specific Windows tray icons. |
-| `Workstation-Status.json` | Monitor's latest service-health snapshot. Runtime-generated. |
-| `Workstation-Activity.json` | Monitor's latest activity state and timestamp. Runtime-generated. |
+| `runtime/Workstation-Status.json` | Monitor's latest service-health snapshot. Runtime-generated. |
+| `runtime/Workstation-Activity.json` | Monitor's latest activity state and timestamp. Runtime-generated. |
 | `Workstation-Activity.example.json` | Example schema only. It is not the live signal file and does not itself run anything. |
-| `Ollama-stderr.log` | Diagnostic output from the configured Ollama launch; read by the monitor. |
-| `Ollama-stdout.log` | Standard-output capture from Ollama. |
-| `Workstation.log` | Timestamped service-operation messages and errors. |
+| `runtime/Ollama-stderr.log` | Diagnostic output from the configured Ollama launch; read by the monitor. |
+| `runtime/Ollama-stdout.log` | Standard-output capture from Ollama. |
+| `runtime/Workstation.log` | Timestamped service-operation messages and errors. |
 | `Launch-AI-Workstation.vbs` | Optional hidden-window entry point for the tray. |
 | `Start-AI.ps1` | Older launcher; retained for historical compatibility. |
 | `README.md` | User-facing overview, setup, operation and troubleshooting. |
@@ -99,13 +99,13 @@ Runtime files are not source code. Do not treat old JSON timestamps as proof tha
 
 ## 4. Configuration contract
 
-The observed v0.8 `config.json`:
+An example v0.8 `config.json`:
 
 ```json
 {
   "ollama": {
-    "executable": "E:\\\\Ollama\\\\app\\\\ollama.exe",
-    "models": "E:\\\\Ollama\\\\models",
+    "executable": "C:\\Path\\To\\Ollama\\ollama.exe",
+    "models": "C:\\Path\\To\\Ollama\\models",
     "host": "0.0.0.0",
     "port": 11434
   },
@@ -151,7 +151,7 @@ The script accepts a mandatory `-Action` parameter restricted to `Start` or `Sto
 - Returns the parsed settings.
 
 **`Write-Log([string]$Message)`**
-- Appends a timestamped line to `Workstation.log` beside the script.
+- Appends a timestamped line to `Workstation.log` under runtime/.
 - Used for successful operations and caught errors.
 
 **`Invoke-Docker([string]$Command, [string]$Container)`**
@@ -254,7 +254,7 @@ These labels are pragmatic UI labels. The log events do not expose private model
 ### Main monitor loop
 
 After configuration, the monitor defines:
-- status and activity file paths relative to `$PSScriptRoot`;
+- status and activity file paths under `$PSScriptRoot/runtime`;
 - diagnostic path `Ollama-stderr.log`;
 - health interval clamped to 1–60 seconds;
 - URL endpoints;
@@ -310,7 +310,7 @@ The tray builds state names and filenames by lowercasing each state name and add
 
 **`Read-ActivitySignal`**
 - Throttles file reads to roughly once per second.
-- Reads `Workstation-Activity.json` beside the tray script.
+- Reads `Workstation-Activity.json` under runtime/.
 - Parses `checkedAt`, calculates age and accepts only fresh activity (approximately -5 to +10 seconds).
 - Checks state against an allow-list including `Thinking`, `Typing`, `Working`, `Loading`, `Analysing`, `Updating`, `Syncing`, `File-Operation`, `Scanning`, `Idle`, `Warning`, `Disconnected`, `Busy`, `Maintenance` and `Do-Not-Disturb`.
 - Ignores missing, invalid or partially written data.

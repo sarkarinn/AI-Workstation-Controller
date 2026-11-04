@@ -21,7 +21,9 @@ function Read-WorkstationConfig {
     return $config
 }
 
-$logPath = Join-Path $PSScriptRoot 'Workstation.log'
+$runtimeDir = Join-Path $PSScriptRoot 'runtime'
+[System.IO.Directory]::CreateDirectory($runtimeDir) | Out-Null
+$logPath = Join-Path $runtimeDir 'Workstation.log'
 function Write-Log([string]$Message) {
     Add-Content -LiteralPath $logPath -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $Message"
 }
@@ -51,8 +53,8 @@ try {
             Where-Object { $_.ExecutablePath -eq $ollamaExe })
         if ($existing.Count -eq 0) {
             $env:OLLAMA_DEBUG = '1'
-            $stdoutLog = Join-Path $PSScriptRoot 'Ollama-stdout.log'
-            $stderrLog = Join-Path $PSScriptRoot 'Ollama-stderr.log'
+            $stdoutLog = Join-Path $runtimeDir 'Ollama-stdout.log'
+            $stderrLog = Join-Path $runtimeDir 'Ollama-stderr.log'
             Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WorkingDirectory (Split-Path -Parent $ollamaExe) -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -WindowStyle Hidden
             Write-Log 'Started configured Ollama with diagnostic logging.'
         } else {

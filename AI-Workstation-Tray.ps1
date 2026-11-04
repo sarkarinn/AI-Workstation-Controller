@@ -5,6 +5,8 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $root = $PSScriptRoot
+$runtimeDir = Join-Path $root 'runtime'
+[System.IO.Directory]::CreateDirectory($runtimeDir) | Out-Null
 
 Add-Type -TypeDefinition @'
 using System;
@@ -12,6 +14,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
+
+public static class AIWorkstationTaskbar
+{
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+}
+
 
 public static class AIWorkstationTrayLifecycleDiagnostics
 {
@@ -80,6 +89,13 @@ public static class AIWorkstationTrayLifecycleDiagnostics
 }
 '@ -ReferencedAssemblies @('System.dll') -ErrorAction Stop
 
+# Give the controller its own taskbar group instead of inheriting PowerShell's.
+$taskbarResult = [AIWorkstationTaskbar]::SetCurrentProcessExplicitAppUserModelID('AIWorkstationController.Tray')
+if ($taskbarResult -ne 0) {
+    Write-Warning ('Could not set the controller taskbar identity (HRESULT 0x{0:X8}).' -f $taskbarResult)
+}
+
+
 function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
@@ -100,7 +116,7 @@ catch {
 }
 $serviceScript = Join-Path $root 'Workstation-Service.ps1'
 $monitorScript = Join-Path $root 'Workstation-Monitor.ps1'
-$statusFile = Join-Path $root 'Workstation-Status.json'
+$statusFile = Join-Path $runtimeDir 'Workstation-Status.json'
 $webUrl = 'http://localhost:' + [int]$settings.interface.webui_port + '/'
 foreach ($path in @($serviceScript, $monitorScript)) {
     if (-not (Test-Path -LiteralPath $path)) {
@@ -134,7 +150,7 @@ $script:mascotIcons = @{}
 $script:activityState = ''
 $script:activityUntil = [datetime]::MinValue
 $script:lastActivityRead = [datetime]::MinValue
-$activityFile = Join-Path $root 'Workstation-Activity.json'
+$activityFile = Join-Path $runtimeDir 'Workstation-Activity.json'
 # Avoid duplicate controllers in this Windows user session. Mutex does not affect AI services.
 $script:instanceMutex = New-Object System.Threading.Mutex($false, 'Local\AIWorkstationControllerTray')
 $script:ownsInstance = $false
@@ -146,14 +162,14 @@ if (-not $script:ownsInstance) {
     exit 0
 }
 
-[AIWorkstationTrayLifecycleDiagnostics]::Initialize((Join-Path $root 'Workstation-Tray-Lifecycle.log'))
+[AIWorkstationTrayLifecycleDiagnostics]::Initialize((Join-Path $runtimeDir 'Workstation-Tray-Lifecycle.log'))
 [AIWorkstationTrayLifecycleDiagnostics]::Write('TRAY_STARTUP', 'Tray instance acquired single-instance mutex.')
 
 # Log unexpected tray exceptions. Logging failures must not crash the UI.
 function Write-TrayError {
     param([System.Management.Automation.ErrorRecord]$ErrorRecord)
     try {
-        $logPath = Join-Path $root 'Workstation-Tray-Errors.log'
+        $logPath = Join-Path $runtimeDir 'Workstation-Tray-Errors.log'
         $timestamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
         $details = @(
             "[$timestamp] Tray exception"
@@ -208,13 +224,14 @@ $uiAmber = [System.Drawing.Color]::FromArgb(224, 184, 112)
 $uiRed = [System.Drawing.Color]::FromArgb(224, 126, 126)
 
 $form = New-Object System.Windows.Forms.Form
+$form.Icon = $script:mascotIcons['Offline']
 $form.Text = 'AI Workstation Status'
-$form.ClientSize = New-Object System.Drawing.Size(420, 300)
+$form.ClientSize = New-Object System.Drawing.Size(420, 324)
 $form.StartPosition = 'CenterScreen'
 # Resizable, with the original compact dimensions as the minimum.
 $form.FormBorderStyle = 'Sizable'
 $form.MaximizeBox = $true
-$form.MinimumSize = New-Object System.Drawing.Size(436, 339)
+$form.MinimumSize = New-Object System.Drawing.Size(436, 363)
 $form.BackColor = $uiBg
 $form.ForeColor = $uiText
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
@@ -257,6 +274,21 @@ $separator.Location = New-Object System.Drawing.Point(18, 124)
 $separator.Size = New-Object System.Drawing.Size(384, 1)
 $form.Controls.Add($separator)
 
+$serviceHeading = New-Object System.Windows.Forms.Label
+$portHeading = New-Object System.Windows.Forms.Label
+$statusHeading = New-Object System.Windows.Forms.Label
+$serviceHeading.Text = 'Services'
+$portHeading.Text = 'Port number'
+$statusHeading.Text = 'Verified status'
+$statusHeading.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
+foreach ($label in @($serviceHeading, $portHeading, $statusHeading)) {
+    $label.ForeColor = $uiMuted
+    $form.Controls.Add($label)
+}
+$serviceHeading.Size = New-Object System.Drawing.Size(155, 22)
+$portHeading.Size = New-Object System.Drawing.Size(77, 22)
+$statusHeading.Size = New-Object System.Drawing.Size(115, 22)
+
 $serviceRows = @{}
 $serviceInfo = @(
     @{ Key='Ollama'; Name='Ollama'; Port=[int]$settings.ollama.port },
@@ -281,7 +313,7 @@ for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $form.Controls.Add($nameLabel)
 
     $portLabel = New-Object System.Windows.Forms.Label
-    $portLabel.Text = ':' + $info.Port
+    $portLabel.Text = [string]$info.Port
     $portLabel.Tag = 'ServicePort'
     $portLabel.AccessibleDescription = [string]$y
     $portLabel.ForeColor = $uiMuted
@@ -414,7 +446,7 @@ function Update-StatusLayout {
         $w = $form.ClientSize.Width
         $h = $form.ClientSize.Height
         $extra = if ($script:operationLayoutVisible) { 58 } else { 0 }
-        $baseHeight = 300 + $extra
+        $baseHeight = 324 + $extra
         $growth = [math]::Max(0, $h - $baseHeight)
         $right = $w - 18
         $contentWidth = $w - 36
@@ -431,12 +463,14 @@ function Update-StatusLayout {
         $mascot.Top = 51
         if ($growth -lt 135) {
             $mascot.Left = 20
-            $mascotTitle.Left = 99
+            # Keep the captions to the right of the image as it grows.
+            $captionLeft = $mascot.Right + 15
+            $mascotTitle.Left = $captionLeft
             $mascotTitle.Top = 61
-            $mascotSubtitle.Left = 100
+            $mascotSubtitle.Left = $captionLeft
             $mascotSubtitle.Top = 88
-            $mascotTitle.Width = $w - 117
-            $mascotSubtitle.Width = $w - 118
+            $mascotTitle.Width = $right - $captionLeft
+            $mascotSubtitle.Width = $right - $captionLeft
         } else {
             # When enlarged, give the robot its own centered area.
             $mascotTitle.Left = 18
@@ -453,8 +487,12 @@ function Update-StatusLayout {
             $mascotSubtitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
         }
         # Reserve enough space for both centered captions when expanding.
-        $serviceShift = [math]::Max(0, $growth)
-        $separator.Top = 124 + $serviceShift
+        $separator.Top = 124 + $growth
+        $headingTop = $separator.Bottom + 5
+        $serviceHeading.Location = New-Object System.Drawing.Point(42, $headingTop)
+        $portHeading.Location = New-Object System.Drawing.Point(($w - 213), $headingTop)
+        $statusHeading.Location = New-Object System.Drawing.Point(($w - 136), $headingTop)
+        $serviceShift = $growth + 24
         foreach ($i in 0..2) {
             $key = @('Ollama','WebUI','SearXNG')[$i]
             $row = $serviceRows[$key]
@@ -518,6 +556,7 @@ function Get-ConfirmedCount {
 function Set-MascotState([string]$State) {
     if ($script:currentIconState -eq $State) { return }
     $tray.Icon = $script:mascotIcons[$State]
+    $form.Icon = $script:mascotIcons[$State]
     $mascot.Image = $script:mascotBitmaps[$State]
     $script:currentIconState = $State
 }
@@ -696,7 +735,7 @@ $timer.add_Tick({
             $script:operation.Dispose()
             $script:operation = $null
             if ($code -ne 0) {
-                Finish-Operation "$($script:operationName) failed (exit $code). See Workstation.log." $false
+                Finish-Operation "$($script:operationName) failed (exit $code). See runtime\Workstation.log." $false
             } else {
                 $script:phase = 'Verifying'
             }
@@ -723,7 +762,7 @@ $timer.add_Tick({
                 $verb = if ($script:operationName -eq 'Start') { 'running' } else { 'unavailable' }
                 Finish-Operation "Success: all three services confirmed $verb." $true
             } elseif ($now -ge $script:deadline) {
-                Finish-Operation "$($script:operationName) timed out. Check Workstation.log and service statuses." $false
+                Finish-Operation "$($script:operationName) timed out. Check runtime\Workstation.log and service statuses." $false
             } else {
                 $phaseText = if ($script:phase -eq 'Executing') { 'Command running' } else { 'Verifying services' }
                 $script:message = "$phaseText - $count of 3 confirmed."

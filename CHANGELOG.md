@@ -2,6 +2,15 @@
 
 This file records implemented changes and observed tests. **Planned** and **unverified** work is labelled explicitly. Dates are local development dates.
 
+## Source beta candidate - 2026-11-04
+
+- Generated logs and status and activity snapshots now go under runtime/.
+- The Status window has service, port and verified status headings. The mascot captions stay clear of the image as it grows.
+- The title bar and tray icons follow the mascot state. The controller has its own Windows taskbar identity, and the robot was confirmed on its taskbar button.
+- Local validation covered launcher startup, service start and stop, fresh runtime output, and clean exit of the build preceding the taskbar identity change.
+- Added GPLv3-only licensing for the code, documentation and artwork.
+
+
 ## Tray diagnostic logging - 2026-11-03 (unreleased)
 
 **Implemented and committed locally:** `5941030` - `Add tray diagnostic logging and timer exception handling`.
@@ -48,7 +57,7 @@ This file records implemented changes and observed tests. **Planned** and **unve
 - Created `.gitignore` rules for personal configuration, logs, generated status/activity files, backups and editor metadata.
 - Excluded legacy `Start-AI.ps1` and the internal `SESSION-HANDOVER.md` from the public distribution.
 - Reworked the public README for installation, configuration, known limitations and security.
-- Established the Git development workspace at `E:\Git\GitHub\AI-Workstation-Controller`, separate from the preserved working installation at `E:\Ollama\Launchers\v0.8.0-dev`.
+- Established the Git development workspace at `<repository-directory>`, separate from the preserved working installation at `<preserved-development-installation>`.
 - **Local commits created:** `80faa41` (initial public beta baseline), `8c64d20` (separate public development guide from private coaching notes), and `c01013c` (monitor parent supervision).
 - **Not yet done:** public GitHub upload, clean-machine installation test, release tag or licence selection.
 

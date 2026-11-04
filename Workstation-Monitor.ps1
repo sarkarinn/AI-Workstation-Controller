@@ -25,13 +25,15 @@ function Test-OwnerAlive {
 
 # Do not touch shared runtime files if the tray already exited.
 if (-not (Test-OwnerAlive)) { exit 0 }
+$runtimeDir = Join-Path $PSScriptRoot 'runtime'
+[System.IO.Directory]::CreateDirectory($runtimeDir) | Out-Null
 
 function Write-MonitorError {
     param([System.Management.Automation.ErrorRecord]$ErrorRecord)
     try {
         $e = $ErrorRecord.Exception
         $entry = "[{0}] {1}: {2}`r`nPosition: {3}`r`nScriptStack: {4}`r`nExceptionStack: {5}`r`n" -f (Get-Date).ToString("o"), $e.GetType().FullName, $e.Message, $ErrorRecord.InvocationInfo.PositionMessage, $ErrorRecord.ScriptStackTrace, $e.StackTrace
-        Add-Content -LiteralPath (Join-Path $PSScriptRoot "Workstation-Monitor-Errors.log") -Value $entry -Encoding UTF8 -ErrorAction Stop
+        Add-Content -LiteralPath (Join-Path $runtimeDir "Workstation-Monitor-Errors.log") -Value $entry -Encoding UTF8 -ErrorAction Stop
     } catch {
         # Diagnostic logging must never interrupt monitoring.
     }
@@ -161,9 +163,9 @@ function Read-OllamaLog {
 try { $settings = Read-WorkstationConfig }
 catch { Write-MonitorError -ErrorRecord $_; Write-Error $_.Exception.Message; exit 1 }
 
-$statusPath = Join-Path $PSScriptRoot 'Workstation-Status.json'
-$activityPath = Join-Path $PSScriptRoot 'Workstation-Activity.json'
-$diagnosticPath = Join-Path $PSScriptRoot 'Ollama-stderr.log'
+$statusPath = Join-Path $runtimeDir 'Workstation-Status.json'
+$activityPath = Join-Path $runtimeDir 'Workstation-Activity.json'
+$diagnosticPath = Join-Path $runtimeDir 'Ollama-stderr.log'
 $healthInterval = [Math]::Max(1, [Math]::Min(60, [int]$settings.monitor.interval_seconds))
 $ollamaUrl = 'http://127.0.0.1:' + [int]$settings.ollama.port + '/api/tags'
 $webuiUrl = 'http://127.0.0.1:' + [int]$settings.interface.webui_port + '/api/config'
