@@ -2,7 +2,19 @@
 
 A lightweight **Windows system-tray controller** for a local AI workstation powered by **Ollama**, **Open WebUI**, and **SearXNG**.
 
-> **Status: source beta candidate.** The Windows tray, service start and stop, and runtime logging have been checked on the development machine. The cause of intermittent tray exits is still under investigation.
+[**Download the portable Windows beta**](https://github.com/sarkarinn/AI-Workstation-Controller/releases/download/v0.8.2-beta.1/AI-Workstation-Controller-v0.8.2-beta.1.zip) · [Release notes](https://github.com/sarkarinn/AI-Workstation-Controller/releases/tag/v0.8.2-beta.1) · [Quick Start](#quick-start)
+
+**Current release:** v0.8.2 Beta 1. Unzip the controller and launch it after setting up the prerequisites below. The launcher detects standard installations and saves settings automatically. On the development workstation, the beta passed a live Open WebUI model request, service stop, and clean controller exit. A separate [Windows CI test](https://github.com/sarkarinn/AI-Workstation-Controller/actions/runs/41824701176) passed with simulated dependencies.
+
+## Project direction
+
+The long-term aim is a Ninite-style experience for self-hosted AI. Choose capabilities such as local inference, web research, speech, or document memory. A curated catalogue should then identify compatible tools, reuse suitable installations, and show what needs to be added before applying changes.
+
+- **AI Capability Compiler** is a separate early prototype. Its read-only preview covers Ollama, Open WebUI, and SearXNG and flags existing installations as candidates for reuse. The next milestone is checking compatibility before recommending reuse. A small Docker Compose installer pilot would follow.
+- **AI Workstation Controller** is the Windows tray app. The beta manages the existing three-service stack. Over time, the controller should be able to manage other registered services and Compose stacks through optional integrations, with health checks and dependency-aware start and stop.
+- **AI tool integration** is a separate layer. API or MCP adapters and client configuration should make installed capabilities usable by AI interfaces and model backends, including options beyond Ollama and Open WebUI.
+
+The project aims to stay lightweight and modular, with optional capabilities, trusted releases, and explicit choices about networking and data storage. The catalogue, automated installation, and broader integrations are roadmap work.
 
 ## Features
 
