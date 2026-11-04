@@ -1,0 +1,17 @@
+name: Windows launcher smoke test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check launcher with simulated dependencies
+        shell: powershell
+        run: ./tests/Launcher.Smoke.ps1
