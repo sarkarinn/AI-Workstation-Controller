@@ -8,24 +8,18 @@ A lightweight **Windows system-tray controller** for a local AI workstation powe
 
 ## Project direction
 
-AI Workstation Controller is the Windows tray app for an existing Ollama, Open WebUI, and SearXNG setup. The broader goal is a modular workstation where local AI can do practical work in its own environment.
+The portable Windows controller manages Ollama, Open WebUI, and SearXNG. The wider project is building an optional workspace where a local AI can do useful work, keep results, and draw on relevant past experience.
 
-- **AI Workstation Controller (AWC)** starts, stops, and monitors the existing services. The portable Windows beta is the current release.
-- **AI Capability Compiler (ACC)** is a separate prototype for previewing capability installation and reuse. Its long-term aim is a small catalogue of optional capabilities with a clear preview before making changes.
-- **AI-Lab** is an Ubuntu virtual machine delivered through Docker Compose and QEMU. It gives an agent a separate place to run tools, edit files, and test changes while Ollama supplies inference on the host.
-- **AI-Lab-Conductor** is the planned job coordinator. The goal is to submit work from Open WebUI, start the designated lab in the background, and return progress, approval requests, and results to chat.
+- **AI Workstation Controller (AWC)** manages the existing workstation services. The portable Windows beta is the current release.
+- **AI Capability Compiler (ACC)** is a separate prototype for previewing capability installation and reuse.
+- **AI-Lab** gives the agent an Ubuntu VM launched through Docker Compose and QEMU. Persistent labs keep their disk. Disposable labs discard their working disk when closed, and selected exports can survive outside it.
+- **AI-Lab-Conductor** starts the lab, runs a bounded job, and returns the test output and diff. An isolated Open WebUI test showed that one chat request can start a powered-off lab and receive the real result in the original reply.
 
-### What the AI-Lab pilot proved
+### Persistent Learning & Research
 
-On a Windows 10 Docker Desktop system without KVM acceleration, Compose booted a full Ubuntu guest. A small tool runner inside Ubuntu used Windows-hosted Ollama to fix a Python exercise and run its original test. After replacing the outer container, the saved files had identical hashes and the test passed again. This was a headless coding pilot. Open WebUI job integration, a general guest agent, and desktop performance are still to be demonstrated.
+The preferred memory engine is [self-hosted Mem0](https://github.com/mem0ai/mem0), evaluated in a separate Docker container using local Ollama embeddings. The pilot stored a reviewed lesson, retrieved it in a later Ubuntu job, and verified that the job cited it and passed its test. An ordinary job still passed with memory offline. A stopped-container backup restored successfully, and a readable JSON export preserved the lesson and its evidence.
 
-### What's next
-
-- **Lab lifecycle:** Persistent labs keep their work between sessions. Disposable labs start from a clean profile and discard their working data when closed. Users should be able to inspect the lab and explicitly export files before closing it.
-- **Tool profiles:** Start with a small coding profile and add Docker workloads, desktop tools, or research capabilities as separate profiles when there is a concrete task to test.
-- **Persistent Learning & Research:** Store selected findings and evidence in a searchable journal that survives rebuilding the VM. The user should be able to review, correct, and delete entries. Independent research, voice, and game interaction are longer-term experiments.
-
-These sibling projects are separate from the portable controller beta described below.
+The Conductor controls which project memories reach a job. Mem0 stores and searches them outside the VM, and Ollama uses a small selection as context. The standalone custom journal prototype is archived. Automatic capture, storage and retention controls, and wider deployment remain roadmap work. These experiments are separate from the portable controller beta.
 
 ## Features
 

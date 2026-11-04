@@ -7,6 +7,12 @@
 
 This document describes the architecture, file responsibilities, function responsibilities and observed test results. It is intended to let a developer understand the system without relying on chat history.
 
+## Sibling projects and memory integration
+
+AWC remains the Windows service controller. ACC previews capability installation. AI-Lab provides the Ubuntu workspace. AI-Lab-Conductor coordinates jobs and exchanges evidence with Open WebUI. The Windows pilot verified one chat request from a powered-off lab through a passing guest test.
+
+Persistent Learning & Research is evaluating the Apache-2.0 Mem0 Python SDK in a dedicated Docker image with local Ollama embeddings. The Conductor owns retrieval scope, job deadlines, and failure handling. Mem0 owns indexing and retrieval. Lab jobs receive only relevant evidence and continue when memory is unavailable. Store the index and history outside guest storage. A cold restore and a provider-neutral JSON export have been demonstrated for the pilot scope. Retention, permissions, and history deletion are application policy decisions.
+
 ## 1. Engineering and contribution principles
 
 1. Make changes in the version-controlled source repository, then test before promoting a build to the working installation. Preserve the known-good rollback version.
