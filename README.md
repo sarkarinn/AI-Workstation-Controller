@@ -17,7 +17,7 @@ The portable Windows controller manages Ollama, Open WebUI, and SearXNG. The wid
 
 ### Persistent Learning & Research
 
-The preferred memory engine is [self-hosted Mem0](https://github.com/mem0ai/mem0), evaluated in a separate Docker container using local Ollama embeddings. The pilot stored a reviewed lesson, retrieved it in a later Ubuntu job, and verified that the job cited it and passed its test. An ordinary job still passed with memory offline. A stopped-container backup restored successfully, and a readable JSON export preserved the lesson and its evidence.
+The preferred memory engine is [self-hosted Mem0](https://github.com/mem0ai/mem0), evaluated in a separate Docker container using local Ollama embeddings. The pilot stored a reviewed lesson, retrieved it in a later Ubuntu job, and verified that the job cited it and passed its test. An opt-in Open WebUI test also started a powered-off lab, recalled the lesson, and reported the passing result in one chat request. An ordinary job still passed with memory offline. A stopped-container backup restored successfully, and a readable JSON export preserved the lesson and its evidence.
 
 The Conductor controls which project memories reach a job. Mem0 stores and searches them outside the VM, and Ollama uses a small selection as context. The standalone custom journal prototype is archived. Automatic capture, storage and retention controls, and wider deployment remain roadmap work. These experiments are separate from the portable controller beta.
 
