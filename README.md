@@ -8,24 +8,24 @@ A lightweight **Windows system-tray controller** for a local AI workstation powe
 
 ## Project direction
 
-The goal is a lightweight, modular workstation where local AI can do practical work: research a question, modify and test software, or operate tools in a controlled environment.
+AI Workstation Controller is the Windows tray app for an existing Ollama, Open WebUI, and SearXNG setup. The broader goal is a modular workstation where local AI can do practical work in its own environment.
 
-- **AI Workstation Controller (AWC)** is the Windows tray app. The current beta manages native Ollama and existing Open WebUI and SearXNG containers. Future service integrations should be optional and preserve support for existing native installations.
-- **AI Capability Compiler (ACC)** is a separate early prototype for a Ninite-style setup experience. Users would select capabilities from a small catalogue. ACC would check compatibility, reuse suitable installations, and preview changes before installing and configuring missing components, preferably with Docker where practical.
-- **AI tool integration** connects agents to installed capabilities through APIs or MCP. It is separate from installation and service management and should support more than one model backend or interface.
+- **AI Workstation Controller (AWC)** starts, stops, and monitors the existing services. The portable Windows beta is the current release.
+- **AI Capability Compiler (ACC)** is a separate prototype for previewing capability installation and reuse. Its long-term aim is a small catalogue of optional capabilities with a clear preview before making changes.
+- **AI-Lab** is an Ubuntu virtual machine delivered through Docker Compose and QEMU. It gives an agent a separate place to run tools, edit files, and test changes while Ollama supplies inference on the host.
+- **AI-Lab-Conductor** is the planned job coordinator. The goal is to submit work from Open WebUI, start the designated lab in the background, and return progress, approval requests, and results to chat.
 
-### Next research milestone
+### What the AI-Lab pilot proved
 
-A local feasibility pilot used OpenCode and Ollama to edit a small JavaScript exercise. An independent run of the original test passed. The next experiment is a user-controlled, disposable Linux VM that can run Docker Engine. The agent would work in one guest workspace and run an agreed check, with inference on the host and no unrestricted access to host files or controls. Guest isolation and agent-run validation are still to be demonstrated.
+On a Windows 10 Docker Desktop system without KVM acceleration, Compose booted a full Ubuntu guest. A small tool runner inside Ubuntu used Windows-hosted Ollama to fix a Python exercise and run its original test. After replacing the outer container, the saved files had identical hashes and the test passed again. This was a headless coding pilot. Open WebUI job integration, a general guest agent, and desktop performance are still to be demonstrated.
 
-### Longer-term research
+### What's next
 
-- **Practical coding and computer use:** build and test projects and operate applications, using APIs where available and graphical controls where needed. Agent-led VM provisioning comes after the guest workflow is proven.
-- **Persistent learning and research:** retain sources, uncertainty, experiments, and corrections in an inspectable journal that later sessions can retrieve. This is persistent knowledge retrieval, separate from model training.
-- **Voice and games:** explore speech input and output for useful tasks. An AI co-op player in Project Zomboid is a research example. Compare a game-specific mod or API with an agent operating a separate game client. Graphics, real-time control, and multiplayer feasibility need testing.
-- **A curated catalogue:** evaluate capabilities such as document knowledge, image generation, webpage extraction, and speech for licensing, trusted distribution, resource needs, data persistence, and actual end-to-end usefulness.
+- **Lab lifecycle:** Persistent labs keep their work between sessions. Disposable labs start from a clean profile and discard their working data when closed. Users should be able to inspect the lab and explicitly export files before closing it.
+- **Tool profiles:** Start with a small coding profile and add Docker workloads, desktop tools, or research capabilities as separate profiles when there is a concrete task to test.
+- **Persistent Learning & Research:** Store selected findings and evidence in a searchable journal that survives rebuilding the VM. The user should be able to review, correct, and delete entries. Independent research, voice, and game interaction are longer-term experiments.
 
-These are research directions. The portable controller beta remains the supported scope described below.
+These sibling projects are separate from the portable controller beta described below.
 
 ## Features
 
@@ -109,9 +109,9 @@ Do not indiscriminately terminate PowerShell processes; inspect their full comma
 
 **User-tested:** tray Thinking/Typing/Ready changes during actual Open WebUI requests; the grey status window; the corrected mascot rendering; window resizing.
 
-**Still to verify or improve:** long-running stability; timer/pipeline exception handling and diagnostics; monitor ownership and duplicate prevention; full start/stop regression on the latest UI build; clean-machine setup; accessibility and resize edge cases.
+**Still to verify or improve:** long-running stability, the historical timer/pipeline exception, clean-machine setup, and accessibility and resize edge cases. The current beta passed a live service smoke test on the development workstation.
 
-This repository is a **source distribution**. It is not currently a compiled `.exe` or a tested one-click installer. Version labels used during development include `v0.8.0-dev` and a `v0.8.1`-style UI iteration; a public release tag should only be assigned when the corresponding code and tests have been checked.
+This repository is a **source distribution**. It is not currently a compiled `.exe` or a tested one-click installer. The current downloadable release is `v0.8.2-beta.1`.
 
 ## Contributing and issues
 
