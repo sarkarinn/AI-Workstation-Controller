@@ -9,9 +9,9 @@ This document describes the architecture, file responsibilities, function respon
 
 ## Sibling projects and memory integration
 
-AWC remains the Windows service controller. AI-Lab provides the Ubuntu workspace. AI-Lab-Conductor coordinates jobs and exchanges evidence with Open WebUI. The Windows pilot verified one chat request from a powered-off lab through a passing guest test.
+AWC remains the Windows service controller. AI-Lab provides the Ubuntu workspace. OpenHands is the active coding agent and has completed a local Ollama coding job in a Docker workspace. The earlier AI-Lab-Conductor prototype verified a separate Open WebUI request from a powered-off lab through a passing guest test.
 
-Persistent Learning & Research is evaluating the Apache-2.0 Mem0 Python SDK in a dedicated Docker image with local Ollama embeddings. The Conductor owns retrieval scope, job deadlines, and failure handling. Mem0 owns indexing and retrieval. Lab jobs receive only relevant evidence and continue when memory is unavailable. Store the index and history outside guest storage. A cold restore and a provider-neutral JSON export have been demonstrated for the pilot scope. Retention, permissions, and history deletion are application policy decisions.
+Persistent Learning & Research is evaluating the Apache-2.0 Mem0 Python SDK in a dedicated Docker image with local Ollama embeddings. The earlier Conductor pilot scoped retrieval, bounded jobs, and verified that jobs could continue when memory was unavailable. Mem0 handled indexing and retrieval. OpenHands memory integration remains future work. Store the index and history outside guest storage. A cold restore and a provider-neutral JSON export have been demonstrated for the pilot scope. Retention, permissions, and history deletion are application policy decisions.
 
 ## 1. Engineering and contribution principles
 

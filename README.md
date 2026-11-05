@@ -12,19 +12,19 @@ The portable Windows controller manages Ollama, Open WebUI, and SearXNG. The wid
 
 - **AI Workstation Controller (AWC)** manages the existing workstation services. The portable Windows beta is the current release.
 - **AI-Lab** gives the agent an Ubuntu VM launched through Docker Compose and QEMU. Persistent labs keep their disk. Disposable labs discard their working disk when closed, and selected exports can survive outside it.
-- **AI-Lab-Conductor** starts the lab, runs a bounded job, and returns the test output and diff. An isolated Open WebUI test showed that one chat request can start a powered-off lab and receive the real result in the original reply.
+- **OpenHands** is the coding agent we are developing around. It runs in Docker and uses Windows-hosted Ollama.
 
 ### Local coding agent pilot
 
-[OpenHands](https://github.com/OpenHands/OpenHands) is being evaluated as an optional coding agent. In a Docker scratch workspace on Windows, OpenHands Canvas used Qwen 3.5 9B through Windows-hosted Ollama to fix two small Python bugs. Both fixes passed independently rerun tests. In the second trial, the agent reproduced the failure, edited the code, reran the original tests, and reported completion. The first trial passed its tests before reaching its iteration limit.
+[OpenHands](https://github.com/OpenHands/OpenHands) is the active path for local coding jobs. In a Docker scratch workspace on Windows, OpenHands Canvas used Qwen 3.5 9B through Windows-hosted Ollama to fix two small Python bugs. Both fixes passed independently rerun tests. In the second trial, the agent reproduced the failure, edited the code, reran the original tests, and reported completion. The first trial passed its tests before reaching its iteration limit.
 
-The pilot used OpenHands' terminal and file editor. Larger repository tasks, workspace recovery after container replacement, and AWC integration are still unverified. The portable beta continues to ship the controller, and AI-Lab-Conductor remains the path tested for starting and running jobs in the Ubuntu VM.
+The pilot used OpenHands' terminal and file editor. Larger repository tasks, workspace recovery after container replacement, and AWC integration are still unverified. The earlier AI-Lab-Conductor prototype demonstrated Ubuntu VM jobs through Open WebUI. The OpenHands trials used a Docker workspace. Running OpenHands jobs inside the Ubuntu VM remains future work.
 
 ### Persistent Learning & Research
 
 The preferred memory engine is [self-hosted Mem0](https://github.com/mem0ai/mem0), evaluated in a separate Docker container using local Ollama embeddings. The pilot stored a reviewed lesson, retrieved it in a later Ubuntu job, and verified that the job cited it and passed its test. An opt-in Open WebUI test also started a powered-off lab, recalled the lesson, and reported the passing result in one chat request. An ordinary job still passed with memory offline. A stopped-container backup restored successfully, and a readable JSON export preserved the lesson and its evidence.
 
-The Conductor controls which project memories reach a job. Mem0 stores and searches them outside the VM, and Ollama uses a small selection as context. The standalone custom journal prototype is archived. Automatic capture, storage and retention controls, and wider deployment remain roadmap work. These experiments are separate from the portable controller beta.
+In the earlier Conductor pilot, Mem0 stored and searched project memories outside the VM, and the agent received selected entries as context. Connecting that memory workflow to OpenHands remains future work. The standalone custom journal prototype is archived. Automatic capture, storage and retention controls, and wider deployment remain roadmap work. These experiments are separate from the portable controller beta.
 
 ## Features
 
