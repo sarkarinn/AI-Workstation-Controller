@@ -298,7 +298,7 @@ $liveButtons.Controls.Add($openOutputs); $liveButtons.Controls.Add($clearFeed); 
 $liveLayout.Controls.Add($liveButtons, 0, 3)
 $openOutputs.add_Click({ [System.IO.Directory]::CreateDirectory($outputsDir) | Out-Null; Start-Process explorer.exe -ArgumentList ('"' + $outputsDir + '"') })
 $clearFeed.add_Click({ $feedList.Items.Clear() })
-$partNames = @{ 'vm-persistent' = 'Persistent VM'; 'vm-nonpersistent' = 'Non-Persistent VM'; 'memory' = 'Memory'; 'internet' = 'Internet'; 'model' = 'Model'; 'wiring' = 'Wiring'; 'outputs' = 'AWC Outputs' }
+$partNames = @{ 'vm-persistent' = 'Persistent VM'; 'vm-non-persistent' = 'Non-Persistent VM'; 'memory' = 'Memory'; 'internet' = 'Internet'; 'model' = 'Model'; 'wiring' = 'Wiring'; 'outputs' = 'AWC Outputs' }
 $script:feedPositions = @{}
 function Add-FeedItem($Entry) {
     $when = try { ([datetime]::Parse([string]$Entry.at)).ToString('HH:mm:ss') } catch { '' }

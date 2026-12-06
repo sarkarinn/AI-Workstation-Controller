@@ -158,7 +158,7 @@ if ($dockerOk) {
     $image = Invoke-Native 'docker' @('image', 'inspect', 'awc-vm:1.0', '--format', '{{.Size}}')
     if (-not $image.Ok) { Add-Check 'vm-image' 'VMs' 'VM image' 'fail' 'The VM image has not been built.' 'Build it (takes a few minutes).' 'build-vm' }
     else { Add-Check 'vm-image' 'VMs' 'VM image' 'ok' "Built ($([math]::Round([double]$image.Text.Trim() / 1GB, 1)) GB, with Firefox, ffmpeg and yt-dlp)." }
-    foreach ($v in @(@{ Id = 'vm-persistent'; Name = 'Persistent VM'; C = 'awc-vm-persistent'; Key = 'persistent' }, @{ Id = 'vm-nonpersistent'; Name = 'Non-Persistent VM'; C = 'awc-vm-nonpersistent'; Key = 'non-persistent' })) {
+    foreach ($v in @(@{ Id = 'vm-persistent'; Name = 'Persistent VM'; C = 'awc-vm-persistent'; Key = 'persistent' }, @{ Id = 'vm-non-persistent'; Name = 'Non-Persistent VM'; C = 'awc-vm-nonpersistent'; Key = 'non-persistent' })) {
         $st = Get-ContainerState $v.C
         if (-not $st -or -not $st.Running) { Add-Check $v.Id 'VMs' $v.Name 'info' 'Off. That is normal: switch it on from the tray when you want it; tasks start the Non-Persistent VM by themselves.' }
         elseif ($health -and -not $health.($v.Key)) { Add-Check $v.Id 'VMs' $v.Name 'warn' 'On, but the tool server cannot reach it.' 'Switch it off and on again from the tray.' }

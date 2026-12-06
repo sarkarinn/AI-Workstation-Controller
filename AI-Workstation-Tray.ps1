@@ -859,6 +859,7 @@ $vmSignalFile = Join-Path $runtimeDir 'signals\vm-needed.json'
 $script:lastVMSignal = ''
 $script:warningTitle = ''
 $script:warningVM = ''
+$script:trayStartedUtc = [datetime]::UtcNow
 $vmActivityFile = Join-Path $runtimeDir 'signals\activity.json'
 $vmActivityLog = Join-Path $runtimeDir 'signals\activity.log'
 $script:lastVMActivity = ''
@@ -892,8 +893,10 @@ function Read-VMSignal([datetime]$Now) {
         $data = Get-Content -LiteralPath $vmSignalFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if ([string]$data.at -eq $script:lastVMSignal) { return }
         $script:lastVMSignal = [string]$data.at
-        $stamp = [datetime]::Parse([string]$data.at)
-        if (($Now - $stamp).TotalMinutes -gt 10) { return }
+        # Only warn about a need that arose while this tray was running: an old signal left over
+        # from before a restart is not a reason to ask for a VM (the chat already said so).
+        $stamp = [datetime]::Parse([string]$data.at).ToUniversalTime()
+        if ($stamp -lt $script:trayStartedUtc -or ([datetime]::UtcNow - $stamp).TotalMinutes -gt 10) { return }
         $label = [string]$data.label
         $script:warningTitle = 'VM needed'
         $script:warningVM = [string]$data.vm

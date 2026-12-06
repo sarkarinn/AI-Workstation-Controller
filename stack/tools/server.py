@@ -93,7 +93,7 @@ def write_atomic(path: Path, value: dict):
 
 
 def log_activity(module: str, action: str, detail: str = "", level: str = "info", label: str = ""):
-    """module: 'vm-persistent', 'vm-nonpersistent', 'memory' or 'internet'. level: info, working, done, warning, error."""
+    """module: 'vm-persistent', 'vm-non-persistent', 'memory' or 'internet'. level: info, working, done, warning, error."""
     entry = {"at": now_utc(), "source": SOURCE.get(), "module": module, "label": label or module,
              "action": action, "detail": (detail or "")[:400], "level": level}
     try:
@@ -189,7 +189,7 @@ def run_vm_function(script: str, args: list[str], timeout: int) -> dict:
 
 def vm_function(name: str, script: str, args: list[str], reason: str, minutes: int, timeout: int) -> dict:
     lease = internet_for_task(reason, minutes)
-    log_activity("vm-nonpersistent", name, reason, "working", "Non-Persistent VM")
+    log_activity("vm-non-persistent", name, reason, "working", "Non-Persistent VM")
     try:
         result = run_vm_function(script, args, timeout)
     finally:
@@ -198,7 +198,7 @@ def vm_function(name: str, script: str, args: list[str], reason: str, minutes: i
     level = "done" if result.get("ok") else "error"
     summary = result.get("verdict") or result.get("error") or ", ".join(
         f.get("windows_path", "") for f in result.get("files", []) if isinstance(f, dict))
-    log_activity("vm-nonpersistent", name + (" finished" if result.get("ok") else " failed"), summary, level, "Non-Persistent VM")
+    log_activity("vm-non-persistent", name + (" finished" if result.get("ok") else " failed"), summary, level, "Non-Persistent VM")
     return result
 
 
@@ -302,7 +302,7 @@ class Nothing(BaseModel):
 def start_fresh_non_persistent_vm(body: Optional[Nothing] = None):
     """Erase everything in the Non-Persistent VM (except the AWC Outputs folder) and start it clean.
     Takes a few seconds. The Persistent VM is not touched."""
-    log_activity("vm-nonpersistent", "wiped", "Fresh start", "info", VM_LABELS["non-persistent"])
+    log_activity("vm-non-persistent", "wiped", "Fresh start", "info", VM_LABELS["non-persistent"])
     return vm("non-persistent", "/fresh", {}, timeout=30)
 
 
@@ -355,10 +355,10 @@ def start_recording(body: StartRecording):
     result = run_vm_function("media.py", args, 60)
     if result.get("ok"):
         RECORDING_LEASES[result["job"]] = lease
-        log_activity("vm-nonpersistent", "recording", f"{body.minutes} min of {url}", "working", "Non-Persistent VM")
+        log_activity("vm-non-persistent", "recording", f"{body.minutes} min of {url}", "working", "Non-Persistent VM")
     else:
         release(lease)
-        log_activity("vm-nonpersistent", "recording failed", result.get("error", ""), "error", "Non-Persistent VM")
+        log_activity("vm-non-persistent", "recording failed", result.get("error", ""), "error", "Non-Persistent VM")
     return result
 
 
@@ -371,7 +371,7 @@ def finish_recording(job: str, result: dict) -> dict:
         release(RECORDING_LEASES.pop(job))
         log_activity("internet", "internet off", "Recording finished.", "info", "Non-Persistent VM")
         detail = (result.get("result") or {}).get("windows_path") or result.get("error", "")
-        log_activity("vm-nonpersistent", "recording " + result["status"], detail,
+        log_activity("vm-non-persistent", "recording " + result["status"], detail,
                      "done" if result["status"] == "done" else "error", "Non-Persistent VM")
     return result
 
@@ -420,7 +420,7 @@ def inspect_website(body: Website):
     if not RECORDING_LEASES:
         try:
             vm("non-persistent", "/fresh", {}, timeout=30, quiet=True)
-            log_activity("vm-nonpersistent", "wiped", "After inspecting a site", "info", "Non-Persistent VM")
+            log_activity("vm-non-persistent", "wiped", "After inspecting a site", "info", "Non-Persistent VM")
         except HTTPException:
             pass
     return result

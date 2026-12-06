@@ -142,7 +142,7 @@ function Update-VMBroker([datetime]$Now) {
         } else {
             $state = Get-NonPersistentVMState
             if (-not $state.Running) {
-                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-nonpersistent' 'switched on for a task' $pending[0].Lease.reason 'info' }
+                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-non-persistent' 'switched on for a task' $pending[0].Lease.reason 'info' }
                 $state = Get-NonPersistentVMState
             }
             if ($state.Running -and -not $state.Internet) {
@@ -162,7 +162,7 @@ function Update-VMBroker([datetime]$Now) {
     }
     # A VM started only for tasks is switched off again after ten quiet minutes.
     if ($script:brokerStartedVM -and ($Now - $script:lastLeaseEnd).TotalMinutes -ge 10) {
-        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-nonpersistent' 'switched off' 'Not used for ten minutes.' 'info' }
+        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-non-persistent' 'switched off' 'Not used for ten minutes.' 'info' }
         $script:brokerStartedVM = $false
     }
 }
