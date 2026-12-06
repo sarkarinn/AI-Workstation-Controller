@@ -142,7 +142,7 @@ function Update-VMBroker([datetime]$Now) {
         } else {
             $state = Get-NonPersistentVMState
             if (-not $state.Running) {
-                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-non-persistent' 'switched on for a task' $pending[0].Lease.reason 'info' }
+                if (Invoke-VMControl 'On') { Write-JsonSnapshot $vmStartedFlag @{ at = $Now.ToString('o') }; Add-FeedEvent 'vm-non-persistent' 'switched on for a task' $pending[0].Lease.reason 'info' }
                 $state = Get-NonPersistentVMState
             }
             if ($state.Running -and -not $state.Internet) {
@@ -160,10 +160,24 @@ function Update-VMBroker([datetime]$Now) {
         if (Invoke-VMControl 'InternetOff') { Add-FeedEvent 'internet' 'internet off' 'No task needs it now.' 'info' }
         $script:brokerOwnsInternet = $false
     }
-    # A VM started only for tasks is switched off again after ten quiet minutes.
-    if ($script:brokerStartedVM -and ($Now - $script:lastLeaseEnd).TotalMinutes -ge 10) {
-        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-non-persistent' 'switched off' 'Not used for ten minutes.' 'info' }
-        $script:brokerStartedVM = $false
+    # A VM started only for a task is switched off once the task is finished: no lease and
+    # no command run in it for $vmQuietMinutes (a short wait, because the model can take a
+    # minute or two between steps). A VM the user switched on themselves is left on.
+    # The flag file keeps this true across a restart of the monitor.
+    if ([System.IO.File]::Exists($vmStartedFlag)) {
+        $lastUse = $script:lastLeaseEnd
+        if ([System.IO.File]::Exists($vmUsedFile)) {
+            $used = [System.IO.File]::GetLastWriteTime($vmUsedFile)
+            if ($used -gt $lastUse) { $lastUse = $used }
+        }
+        if (($Now - $lastUse).TotalMinutes -ge $vmQuietMinutes) {
+            if (-not (Get-NonPersistentVMState).Running) {
+                Remove-Item -LiteralPath $vmStartedFlag -ErrorAction SilentlyContinue
+            } elseif (Invoke-VMControl 'Off') {
+                Add-FeedEvent 'vm-non-persistent' 'switched off' 'The task is finished.' 'info'
+                Remove-Item -LiteralPath $vmStartedFlag -ErrorAction SilentlyContinue
+            }
+        }
     }
 }
 
@@ -172,6 +186,9 @@ function Update-VMBroker([datetime]$Now) {
 # Windows (SmartScreen, Office Protected View) treats it with the same care. The
 # staging folder for files still being checked is hidden.
 function Protect-Outputs([datetime]$Now) {
+    # The folder can be changed in the control panel while the monitor runs, so look it up each time.
+    $chosen = [Environment]::GetEnvironmentVariable('AWC_OUTPUTS', 'User')
+    $outputsDir = if ($chosen) { $chosen } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
     if (-not [System.IO.Directory]::Exists($outputsDir)) { return }
     $since = $script:lastOutputsScan.AddSeconds(-10)
     $script:lastOutputsScan = $Now
@@ -290,8 +307,11 @@ $wiringPath = Join-Path $PSScriptRoot 'wiring.json'
 $vmScript = Join-Path $PSScriptRoot 'Set-AWCVM.ps1'
 $outputsDir = if ($env:AWC_OUTPUTS) { $env:AWC_OUTPUTS } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
 $script:brokerOwnsInternet = $false
-$script:brokerStartedVM = $false
-$script:lastLeaseEnd = Get-Date
+$vmStartedFlag = Join-Path $runtimeDir 'signals\vm-non-persistent-started-for-task.json'
+$vmUsedFile = Join-Path $runtimeDir 'signals\vm-non-persistent-used.json'
+$vmQuietMinutes = 5
+# The last time a lease ended; MinValue at start, so after a restart the 'used' file decides.
+$script:lastLeaseEnd = [datetime]::MinValue
 $script:lastOutputsScan = Get-Date
 $nextOutputsScan = Get-Date
 $healthInterval = [Math]::Max(1, [Math]::Min(60, [int]$settings.monitor.interval_seconds))

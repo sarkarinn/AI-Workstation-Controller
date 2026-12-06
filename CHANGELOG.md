@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-06 (late night)
+
+- **The toolbox is your list.** `stack/vm/toolbox.txt` lists every program in the VMs; the control panel's new **Toolbox** tab shows it, edits it and rebuilds the VMs from it (`Set-AWCVM.ps1 -Action Rebuild`). `awc-tools` in a VM prints the same list.
+- **Added:** LibreOffice (Writer, Calc, Impress, run headless), GIMP, Kdenlive and melt, OBS Studio, Flameshot (the Linux stand-in for ShareX, which is Windows-only) and a virtual screen (`xvfb-run`) for programs with windows.
+- **The Non-Persistent VM switches itself off when a task is finished:** about 5 minutes after the task's last step, instead of 10. A VM you switched on yourself stays on.
+- **Wire colours mean one thing:** health only (green working, amber needs repair, red last test failed, grey not known yet, dashed pulled out). Built-in wires get a padlock instead of being blue, so they no longer turn from blue to green after a test. The board has a legend.
+- Checked: VM internet goes through Windows, so it uses the VPN (same public address as Windows).
+
+## 2026-12-06 (night)
+
+- **Wiring board.** The Wiring tab is now a board. Each part of AWC is a box, and each link between two parts is a wire. Only links that make sense exist: a dashed wire can be plugged in by dragging from one box to the other, and pairs with no wire cannot be joined. Clicking a wire shows what it does, **Test this wire** checks it live from inside the app (`Set-AWCWiring.ps1 -Action Test`), and **Pull out** / **Plug in** remove or restore it cleanly. A wire's colour shows its state. The built-in wires to Ollama (blue) can be tested but not pulled out. A list under the board does the same from the keyboard.
+- **VM toolbox.** ImageMagick, WebP and PNG/JPEG optimisers, exiftool, mediainfo, sox, poppler, qpdf, Ghostscript, Tesseract OCR, ocrmypdf, img2pdf, 7-Zip, unar, zstd, dig, whois, ripgrep, fd, Graphviz, DuckDB, csvkit, SciPy, seaborn, pypdf, pdfplumber, and offline speech to text (`transcribe`, faster-whisper "base"). Run `awc-tools` in a VM to see the list. The image was then about 4.3 GB (the toolbox adds about 1.1 GB, speech to text about 0.4 GB of that). LibreOffice was left out (about 600 MB).
+- **AWC Outputs folder.** It can be changed from the control panel (Live activity tab, **Change...**). The choice is kept in the user's `AWC_OUTPUTS` environment variable, and both VMs are recreated to use it.
+
 ## 2026-12-06 (late evening)
 
 - The VMs are now the **Persistent VM** and the **Non-Persistent VM** everywhere (containers `awc-vm-persistent` and `awc-vm-nonpersistent`, the tool value `vm='non-persistent'`, the tool `start_fresh_non_persistent_vm`, `Set-AWCVM.ps1 -VM Non-Persistent`). They were called "keeps files" and "disposable" before this.

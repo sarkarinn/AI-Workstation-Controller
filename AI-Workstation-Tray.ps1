@@ -407,7 +407,8 @@ if ($vmItems.Count) {
     # Where finished files land, and a plain record of everything run in a VM.
     $outputsItem = New-Object System.Windows.Forms.ToolStripMenuItem('Open AWC Outputs folder')
     $outputsItem.add_Click({
-        $folder = if ($env:AWC_OUTPUTS) { $env:AWC_OUTPUTS } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
+        $chosen = [Environment]::GetEnvironmentVariable('AWC_OUTPUTS', 'User')
+        $folder = if ($chosen) { $chosen } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
         [System.IO.Directory]::CreateDirectory($folder) | Out-Null
         Start-Process explorer.exe -ArgumentList ('"' + $folder + '"')
     })

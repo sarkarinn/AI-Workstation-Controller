@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""transcribe FILE [--language en] [--srt]: speech to text on the CPU with faster-whisper.
+
+Writes FILE's name with .txt (or .srt) next to it, or in outputs/ if FILE is elsewhere,
+and prints where. Works offline: the model is part of the VM image.
+"""
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy
+from faster_whisper import WhisperModel
+
+
+def stamp(seconds):
+    ms = int(round(seconds * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Speech to text (faster-whisper, CPU).")
+    ap.add_argument("file")
+    ap.add_argument("--language", default=None, help="for example en; leave out to detect it")
+    ap.add_argument("--srt", action="store_true", help="write subtitles instead of plain text")
+    args = ap.parse_args()
+    src = Path(args.file)
+    if not src.is_file():
+        sys.exit(f"No such file: {src}")
+    # Decode with ffmpeg (16 kHz mono) rather than faster-whisper's own PyAV decoder, so a
+    # newer PyAV cannot break it, and any format ffmpeg reads works.
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(src), "-f", "s16le",
+                          "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=False)
+    if raw.returncode != 0 or not raw.stdout:
+        sys.exit("ffmpeg could not read the sound in " + str(src) + ": " + raw.stderr.decode(errors="replace")[-300:])
+    audio = numpy.frombuffer(raw.stdout, numpy.int16).astype(numpy.float32) / 32768.0
+    model = WhisperModel(os.environ.get("AWC_WHISPER_MODEL", "base"), device="cpu", compute_type="int8")
+    segments, info = model.transcribe(audio, language=args.language, vad_filter=True)
+    outputs = Path.home() / "workspace" / "outputs"
+    folder = src.parent if outputs in src.resolve().parents or src.parent == outputs else outputs
+    out = folder / (src.stem + (".srt" if args.srt else ".txt"))
+    with open(out, "w", encoding="utf-8") as f:
+        for i, seg in enumerate(segments, 1):
+            if args.srt:
+                f.write(f"{i}\n{stamp(seg.start)} --> {stamp(seg.end)}\n{seg.text.strip()}\n\n")
+            else:
+                f.write(seg.text.strip() + "\n")
+    print(f"Language: {info.language} ({info.language_probability:.0%}). Written: {out}")
+
+
+if __name__ == "__main__":
+    main()

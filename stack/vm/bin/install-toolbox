@@ -1,0 +1,26 @@
+#!/bin/sh
+# Installs the programs in toolbox.txt (the user's list): its "apt" and "pip" lines.
+# "core" lines are installed earlier in the Dockerfile; # lines are notes.
+set -eu
+list="$1"
+tr -d '\r' < "$list" > /tmp/toolbox.txt
+apt_pkgs=$(awk '$1 == "apt" { print $2 }' /tmp/toolbox.txt | tr '\n' ' ')
+pip_pkgs=$(awk '$1 == "pip" { print $2 }' /tmp/toolbox.txt | tr '\n' ' ')
+if [ -n "$apt_pkgs" ]; then
+    apt-get update
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $apt_pkgs
+    rm -rf /var/lib/apt/lists/*
+fi
+if [ -n "$pip_pkgs" ]; then
+    # shellcheck disable=SC2086
+    pip install --no-cache-dir $pip_pkgs
+fi
+# Short names for tools whose Debian command is different.
+if [ -x /usr/bin/fdfind ]; then ln -sf /usr/bin/fdfind /usr/local/bin/fd; fi
+# The speech-to-text model, so transcribe works offline.
+if python -c "import faster_whisper" 2>/dev/null; then
+    mkdir -p /opt/awc/models
+    python -c "from faster_whisper import download_model; download_model('base', output_dir='/opt/awc/models/whisper-base')"
+fi
+rm -f /tmp/toolbox.txt

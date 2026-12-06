@@ -113,9 +113,22 @@ def report_vm_off(which: str):
     log_activity("vm-" + which, "needed but off", "Turn it on from the AWC tray.", "warning", VM_LABELS[which])
 
 
-def vm(which: str, path: str, payload=None, timeout=60, quiet=False):
+def mark_vm_used(which: str):
+    """Tell the monitor a task is still using this VM, so it is not switched off mid-task."""
     try:
-        return call(VM_URLS[which] + path, payload, {"Authorization": f"Bearer {VM_TOKEN}"}, timeout)
+        write_atomic(SIGNALS / f"vm-{which}-used.json", {"at": now_utc()})
+    except OSError:
+        pass
+
+
+def vm(which: str, path: str, payload=None, timeout=60, quiet=False):
+    if not quiet:
+        mark_vm_used(which)
+    try:
+        result = call(VM_URLS[which] + path, payload, {"Authorization": f"Bearer {VM_TOKEN}"}, timeout)
+        if not quiet:
+            mark_vm_used(which)  # again at the end, for long commands
+        return result
     except HTTPException as e:
         if e.status_code != 503 or quiet:
             raise

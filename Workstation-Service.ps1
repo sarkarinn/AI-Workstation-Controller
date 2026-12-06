@@ -7,6 +7,9 @@ param(
     [string]$Action
 )
 $ErrorActionPreference = 'Stop'
+# The AWC Outputs folder is chosen in the control panel and kept in the user's AWC_OUTPUTS
+# environment variable; read it fresh so Docker always gets the same folder.
+$userOutputs = [Environment]::GetEnvironmentVariable('AWC_OUTPUTS', 'User'); if ($userOutputs) { $env:AWC_OUTPUTS = $userOutputs }
 function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }

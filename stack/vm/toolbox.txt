@@ -1,0 +1,96 @@
+# AWC VM toolbox: every program in both VMs. This list is yours to change.
+#
+# One program per line:   how-it-installs   package-name   what it is for
+#   apt   a Linux program (a Debian package name; search at packages.debian.org, "bookworm")
+#   pip   a Python library (a name from pypi.org)
+#   core  part of the VM itself, which the VM functions rely on. Listed so you can see it;
+#         removing a core line changes nothing.
+# Lines starting with # are notes, and "## " starts a group. To add a program, add a line.
+# To remove one, delete its line or put # in front of it. Then press "Rebuild the VMs" on the
+# Toolbox tab of the AWC control panel (or run .\Set-AWCVM.ps1 -Action Rebuild).
+# The theme: open source, and easy for the assistant to drive from the command line.
+
+## Office and documents
+apt   libreoffice-writer-nogui   LibreOffice Writer: open, edit and convert Word, ODT, RTF (soffice --headless --convert-to pdf FILE)
+apt   libreoffice-calc-nogui     LibreOffice Calc: spreadsheets, Excel and CSV (soffice --headless --convert-to xlsx FILE)
+apt   libreoffice-impress-nogui  LibreOffice Impress: slides and PowerPoint (soffice --headless --convert-to pdf FILE)
+core  pandoc                     convert between Markdown, Word, HTML, EPUB and more
+pip   pypdf                      read, split and merge PDFs in Python
+pip   pdfplumber                 tables and text out of PDFs in Python
+pip   xlsxwriter                 write Excel files with formatting and charts
+core  python-docx                Word files in Python
+core  openpyxl                   Excel files in Python
+core  python-pptx                PowerPoint files in Python
+core  reportlab                  make PDFs in Python
+apt   poppler-utils              pdftotext, pdfinfo, pdfimages, pdftoppm
+apt   qpdf                       split, merge, decrypt and repair PDFs
+apt   ghostscript                gs: compress or convert PDFs
+apt   tesseract-ocr              OCR: text from images (tesseract IMAGE out)
+apt   tesseract-ocr-eng          English for the OCR
+pip   ocrmypdf                   make a scanned PDF searchable
+pip   img2pdf                    images to PDF without quality loss
+
+## Images
+apt   gimp                       GIMP: photo editing, run in batch mode (gimp -i -b '(script-fu ...)')
+apt   imagemagick                convert, identify: resize, crop, convert, combine, add text
+apt   webp                       cwebp, dwebp: WebP images
+apt   optipng                    shrink PNG files
+apt   jpegoptim                  shrink JPEG files
+apt   libimage-exiftool-perl     exiftool: read or remove photo metadata (location, camera)
+apt   graphviz                   dot: diagrams from text
+pip   qrcode                     make QR codes
+pip   seaborn                    statistical charts
+core  pillow                     images in Python
+core  matplotlib                 charts in Python
+
+## Video, audio and screen
+core  ffmpeg                     ffmpeg, ffprobe: convert, cut, join, extract audio, change format or size
+core  yt-dlp                     download video or audio from almost any site (use the clip_video function, which switches internet on)
+apt   melt                       MLT, the engine behind Kdenlive: edit and render video from the command line or a Kdenlive project (melt project.kdenlive -consumer avformat:out.mp4)
+apt   kdenlive                   Kdenlive video editor (its projects render with melt; the editor window needs the virtual screen)
+apt   obs-studio                 OBS Studio: record or stream a scene (runs on the virtual screen: xvfb-run obs ...)
+apt   flameshot                  Flameshot screenshots, the Linux stand-in for ShareX (runs on the virtual screen)
+apt   xvfb                       a virtual screen, so programs with windows can run (xvfb-run COMMAND)
+apt   xauth                      needed by xvfb-run
+apt   sox                        audio effects, trimming, joining, normalising (soxi for details)
+apt   libsox-fmt-mp3             MP3 for sox
+apt   mediainfo                  details of any media file
+pip   pydub                      edit audio in Python
+pip   mutagen                    read and write audio tags
+pip   faster-whisper             speech to text, offline (transcribe FILE, --srt for subtitles)
+
+## Data
+core  sqlite3                    databases
+pip   duckdb                     fast SQL straight over CSV, Excel or Parquet files (Python)
+pip   csvkit                     csvlook, csvstat, csvsql, in2csv (Excel to CSV)
+pip   scipy                      maths and statistics
+core  pandas                     tables in Python
+core  jq                         JSON
+apt   bc                         a calculator
+
+## Archives
+core  zip                        zip, unzip
+apt   p7zip-full                 7z
+apt   xz-utils                   xz
+apt   bzip2                      bzip2
+apt   zstd                       zstd
+apt   unar                       opens almost any archive
+
+## Network and websites (need internet; the website functions switch it on for the task)
+core  curl                       fetch web addresses
+apt   wget                       download files
+apt   dnsutils                   dig, nslookup
+apt   whois                      who owns a domain
+apt   openssl                    certificates (openssl s_client)
+apt   netcat-openbsd             nc
+core  playwright                 Firefox, driven by Python (ads and trackers always blocked)
+core  beautifulsoup4             read web pages in Python
+pip   python-magic               tell what kind a file really is
+
+## Files and text
+apt   ripgrep                    rg: search inside files
+apt   fd-find                    fd: find files by name
+apt   tree                       show folders as a tree
+apt   rsync                      copy and sync folders
+core  git                        version control
+core  nano                       text editor

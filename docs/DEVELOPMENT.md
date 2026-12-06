@@ -80,12 +80,15 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
    - connects it to Docker's `bridge` network,
    - and writes `<id>.granted`.
 3. When the last lease is released, the monitor switches internet off. It only does this if it was the one that turned internet on.
-4. A VM the broker started is stopped after 10 idle minutes.
+4. A VM the broker started (flag file `runtime/signals/vm-non-persistent-started-for-task.json`, so it survives a monitor restart) is stopped once the task is finished: no lease, and no tool call to it for 5 minutes. The tool server touches `runtime/signals/vm-non-persistent-used.json` at the start and end of every non-health call to the VM. Switching the VM on or off by hand (`Set-AWCVM.ps1 On/Off`) deletes the flag, so a VM the user switched on stays on.
 5. Every 5 seconds the monitor marks new files in AWC Outputs with Mark-of-the-Web (Zone.Identifier ZoneId=3) and keeps `.incoming` hidden.
 
 The Persistent VM never gets internet from the broker.
 
 ### Wiring board (`wiring.json`, `Set-AWCWiring.ps1`, `stack/wiring/`)
+
+- The control panel draws the board from a fixed list of links (`$wires` in `AWC-ControlPanel.ps1`): five plugs plus three built-in wires to Ollama (`webui-ollama`, `openhands-ollama`, `mem0-ollama`). A pair not in the list has no wire and cannot be drawn. While dragging, only boxes that can take a wire from the dragged box are highlighted.
+- `Set-AWCWiring.ps1 -Action Test -Plug <wire>` copies `stack/wiring/probe.py` into the app's own container (Open WebUI, OpenHands or Mem0) and makes the same calls the app makes: it lists the tools, runs `echo` in the Non-Persistent VM if it is on, searches memory or SearXNG, and checks the model or embedding in Ollama.
 
 - `wiring.json` holds:
   - The model.
@@ -128,7 +131,8 @@ The Persistent VM never gets internet from the broker.
   - rewrites `.env` (keeping `.env.previous`),
   - rebuilds the VM image and tool server with fresh filter lists (`AWC_LISTS_DATE`),
   - waits for health and rolls back on failure.
-- The VM image `awc-vm:1.0` is about 2.7 GB: Python, ffmpeg, pandoc, yt-dlp, deno, Playwright Firefox and the filter lists. Versions are pinned in `stack/vm/Dockerfile`.
+- The VM image `awc-vm:1.0`: a core layer (Python, ffmpeg, pandoc, yt-dlp, deno, Playwright Firefox; versions pinned in `stack/vm/Dockerfile`), then the toolbox, then the filter lists.
+- The toolbox is the user's list `stack/vm/toolbox.txt`: `apt` and `pip` lines are installed by `stack/vm/bin/install-toolbox`, `core` lines only document the core layer. `awc-tools` prints it; the control panel's Toolbox tab shows and edits it. `Set-AWCVM.ps1 -Action Rebuild` builds the image (log in `runtime/vm-build.log`) and recreates both VMs; editing the list only rebuilds from the toolbox layer on. GUI programs run under `xvfb-run`.
 - Models: only `qwen3.5:9b` (chat) and `all-minilm:22m` (Mem0 embeddings, 384 dimensions) are kept. OpenHands has the single profile `awc-local-qwen-coding`.
 - Secrets are in `stack/secrets` (Git-ignored), created by `Setup-AWC.ps1`: `tools-key`, `vm-token`, `mem0-key`, `mcp-key` and `webui.env`. The VM agent holds only its own token. The Mem0 key lives only in the tool server.
 - `Setup-AWC.ps1 -Verify` is check-only. It covers the account, RAM, disk, folders, Docker access (including membership of `docker-users`), containers, the image, `.wslconfig`, Ollama, the configuration, keys and ports.

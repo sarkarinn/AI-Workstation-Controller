@@ -7,6 +7,8 @@
 #   .\Set-AWCWiring.ps1 -Action Connect -Plug webui-vm  plug in (and push the instructions)
 #   .\Set-AWCWiring.ps1 -Action Disconnect -Plug webui-vm   unplug: reverses it cleanly
 #   .\Set-AWCWiring.ps1 -Action Repair                 push everything again
+#   .\Set-AWCWiring.ps1 -Action Test -Plug webui-memory     test one wire live, from inside the app
+#                      (also webui-ollama, openhands-ollama, mem0-ollama: built in, test only)
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -Text '...'
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -TextFile notes.txt
 #   .\Set-AWCWiring.ps1 -Action SetInternetForTasks -Enabled false
@@ -14,9 +16,10 @@
 # Add -Json for machine-readable output (the control panel uses it).
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Status', 'Apply', 'Repair', 'Connect', 'Disconnect', 'SetInstructions', 'SetBasePrompt', 'SetInternetForTasks')]
+    [ValidateSet('Status', 'Apply', 'Repair', 'Connect', 'Disconnect', 'Test', 'SetInstructions', 'SetBasePrompt', 'SetInternetForTasks')]
     [string]$Action,
-    [ValidateSet('webui-vm', 'webui-memory', 'webui-search', 'openhands-vm', 'openhands-memory', '')]
+    # The last three are built-in wires (the apps and Mem0 use Ollama): they can be tested, not unplugged.
+    [ValidateSet('webui-vm', 'webui-memory', 'webui-search', 'openhands-vm', 'openhands-memory', 'webui-ollama', 'openhands-ollama', 'mem0-ollama', '')]
     [string]$Plug = '',
     [string]$Text,
     [string]$TextFile,
@@ -259,6 +262,63 @@ function Get-Status {
     return [ordered]@{ checkedAt = (Get-Date).ToString('o'); allow_internet_for_tasks = [bool]$w.allow_internet_for_tasks; plugs = $list }
 }
 
+# ---------- live wire test: run from inside the app's own container ----------
+function Invoke-WireTest([string]$Id) {
+    $w = Read-Wiring
+    $key = Get-Secret 'tools-key'
+    $bearer = @{ Authorization = "Bearer $key" }
+    $tools = 'http://awc-tool-server:8000'
+    $health = Get-ToolHealth
+    $npOn = $health -and $health.'non-persistent'
+    $vmNote = if ($health) { "Persistent VM $(if ($health.persistent) { 'on' } else { 'off' }), Non-Persistent VM $(if ($npOn) { 'on' } else { 'off' })." } else { '' }
+    $mcp = { param($group, $method, $params) @{ jsonrpc = '2.0'; id = 1; method = $method; params = $params } }
+    $container = 'awc-chat-openwebui'
+    $checks = @()
+    switch ($Id) {
+        'webui-vm' {
+            $checks += @{ name = 'Open WebUI can see the VM tools'; url = "$tools/vm/openapi.json"; read = 'openapi' }
+            if ($npOn) { $checks += @{ name = 'A command runs in the Non-Persistent VM'; url = "$tools/vm/run"; headers = $bearer; body = @{ vm = 'non-persistent'; command = 'echo AWC wire test ok' }; read = 'run' } }
+        }
+        'webui-memory' {
+            $checks += @{ name = 'Open WebUI can see the memory tools'; url = "$tools/memory/openapi.json"; read = 'openapi' }
+            $checks += @{ name = 'Memory answers a search'; url = "$tools/memory/recall"; headers = $bearer; body = @{ query = 'AWC wire test' }; read = 'facts' }
+        }
+        'webui-search' { $checks += @{ name = 'SearXNG returns results'; url = 'http://awc-websearch-searxng:8080/search?q=weather&format=json'; read = 'results' } }
+        'webui-ollama' { $checks += @{ name = "Ollama has $($w.model)"; url = 'http://host.docker.internal:11434/api/tags'; read = "model:$($w.model)" } }
+        'openhands-vm' {
+            $container = 'awc-coding-openhands'
+            $url = Get-McpUrl 'vm'
+            $checks += @{ name = 'OpenHands can see the VM tools (MCP)'; url = $url; body = (& $mcp 'vm' 'tools/list' @{}); read = 'mcp_list' }
+            if ($npOn) { $checks += @{ name = 'A command runs in the Non-Persistent VM'; url = $url; body = (& $mcp 'vm' 'tools/call' @{ name = 'run_in_vm'; arguments = @{ vm = 'non-persistent'; command = 'echo AWC wire test ok' } }); read = 'mcp_call' } }
+        }
+        'openhands-memory' {
+            $container = 'awc-coding-openhands'
+            $url = Get-McpUrl 'memory'
+            $checks += @{ name = 'OpenHands can see the memory tools (MCP)'; url = $url; body = (& $mcp 'memory' 'tools/list' @{}); read = 'mcp_list' }
+            $checks += @{ name = 'Memory answers a search'; url = $url; body = (& $mcp 'memory' 'tools/call' @{ name = 'recall_facts'; arguments = @{ query = 'AWC wire test' } }); read = 'mcp_call' }
+        }
+        'openhands-ollama' { $container = 'awc-coding-openhands'; $checks += @{ name = "Ollama has $($w.model)"; url = 'http://host.docker.internal:11434/api/tags'; read = "model:$($w.model)" } }
+        'mem0-ollama' {
+            $container = 'awc-memory-mem0'
+            $checks += @{ name = 'Ollama makes a memory-search embedding (all-minilm)'; url = 'http://host.docker.internal:11434/api/embed'; body = @{ model = 'all-minilm:22m'; input = 'AWC wire test' }; read = 'embed' }
+        }
+        default { throw "Unknown wire: $Id" }
+    }
+    $started = Get-Date
+    if (-not (Test-Container $container)) {
+        return [ordered]@{ ok = $false; wire = $Id; steps = @(@{ name = "$container is running"; ok = $false; detail = 'It is switched off. Start AWC from the tray, or see the Health tab.'; seconds = 0 }) }
+    }
+    $cp = Invoke-Native 'docker' @('cp', (Join-Path $wiringDir 'probe.py'), "${container}:/tmp/awc_probe.py")
+    if (-not $cp.Ok) { throw "Could not reach $container : $($cp.Text)" }
+    $r = Invoke-Native 'docker' @('exec', '-i', $container, 'python', '/tmp/awc_probe.py') (@{ checks = $checks } | ConvertTo-Json -Depth 10 -Compress)
+    $result = Read-JsonLine $r.Text
+    if (-not $result) { throw "The test did not run in $container." }
+    $out = [ordered]@{ ok = [bool]$result.ok; wire = $Id; steps = @($result.steps); note = $(if ($Id -like '*-vm') { $vmNote } else { '' }); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
+    if ($Id -like '*-vm' -and -not $npOn) { $out.note = "$vmNote The command test was skipped because the Non-Persistent VM is off; tasks switch it on by themselves." }
+    Add-FeedEvent $(if ($out.ok) { 'wire test passed' } else { 'wire test failed' }) $Id $(if ($out.ok) { 'done' } else { 'warning' })
+    return $out
+}
+
 function Write-Result($Value, [string]$Friendly) {
     if ($Json) { $Value | ConvertTo-Json -Depth 8 -Compress } else { Write-Output $Friendly }
 }
@@ -285,6 +345,7 @@ try {
         }
         { $_ -in 'Connect', 'Disconnect' } {
             if (-not $Plug) { throw 'Name a plug with -Plug.' }
+            if ($Plug -like '*-ollama') { throw 'That wire is built in: the app needs Ollama to think at all. It can be tested, not unplugged.' }
             $w = Read-Wiring
             $w.plugs.$Plug.connected = ($Action -eq 'Connect')
             Save-Wiring $w
@@ -308,6 +369,12 @@ try {
             $r = Invoke-Apply
             Add-FeedEvent 'base prompt changed' '' 'done'
             Write-Result $r 'The base prompt is in place.'
+        }
+        'Test' {
+            if (-not $Plug) { throw 'Name a wire with -Plug.' }
+            $t = Invoke-WireTest $Plug
+            $lines = foreach ($s in $t.steps) { "{0}  {1}: {2} ({3} s)" -f $(if ($s.ok) { 'OK  ' } else { 'FAIL' }), $s.name, $s.detail, $s.seconds }
+            Write-Result $t ((@($lines) + @($t.note)) -join "`n")
         }
         'SetInternetForTasks' {
             $w = Read-Wiring

@@ -14,7 +14,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 | Open WebUI | The chat window | http://localhost:3000 |
 | SearXNG | Private web search for the assistant | http://localhost:8080 |
 | AWC tools | Give the assistant the VMs, the VM functions and long-term memory | Docker, port 8765 (this PC only) |
-| VMs | **Persistent VM** remembers its work. **Non-Persistent VM** is wiped after use and is for untrusted work. Both have Python, ffmpeg, yt-dlp, pandoc and Firefox | Docker |
+| VMs | **Persistent VM** remembers its work. **Non-Persistent VM** is wiped after use and is for untrusted work. Both have a toolbox that you choose on the control panel's Toolbox tab: LibreOffice, GIMP, Kdenlive and melt, OBS, Flameshot, ffmpeg, yt-dlp, ImageMagick, OCR, PDF and archive tools, offline speech to text, Firefox and more (`awc-tools` lists it inside a VM) | Docker |
 | Mem0 | Long-term memory store and dashboard | http://localhost:3088 |
 | OpenHands | Coding agent, which can use the VMs and memory too | http://localhost:3001 |
 
@@ -45,8 +45,9 @@ Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, S
 
 Right-click the robot and choose **Open control panel**.
 
-- **Wiring.** Each plug connects two parts: Open WebUI to the VMs, to memory and to web search; OpenHands to the VMs and to memory. A plug shows **Connected** (green) when it works and **Repair** (amber) when it does not. **Unplug** switches a connection off cleanly, removing the tools, the instructions and the starter prompts; **Plug in** puts them back. **What the assistant is told** lets you edit, in plain words, how the assistant should use that part. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
-- **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card.
+- **Wiring.** A board of boxes (Open WebUI, OpenHands, Ollama, Mem0, SearXNG, the VMs) and the wires between them. A wire means one part uses another, and only links that make sense have a wire. A wire's colour only ever shows its health: green working, amber needs repair, red the last test failed, grey not known yet, and dashed means pulled out. A padlock marks the built-in wires (the apps and Mem0 need Ollama), which cannot be pulled out. A legend on the board says the same. Drag from one box to another to plug a dashed wire in. Click a wire to **Test this wire** (a live check from inside the app), **Pull out** (removes the tools, instructions and starter prompts cleanly), or change **What the assistant is told**. The model cannot use memory, search or the VMs by itself: Open WebUI and OpenHands call them for it, which is why those wires start at the apps. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
+- **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card. At the bottom, **Change...** picks the AWC Outputs folder.
+- **Toolbox.** Every program in the VMs, from your list (`stack\vm\toolbox.txt`). **Edit the list...** adds or removes programs; **Rebuild the VMs** builds them again from it (several minutes) and says how big the VM image is now. The theme is open source programs the assistant can drive by command; programs with windows run on a virtual screen.
 - **Health.** Checks every part in order (Docker, Ollama, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
 
 ## Daily use
@@ -54,7 +55,7 @@ Right-click the robot and choose **Open control panel**.
 Right-click the robot icon:
 
 - **Open WebUI**, **Start** and **Stop** the workstation, **Show status**, **Open control panel**.
-- **Persistent VM** and **Non-Persistent VM**: both are off until you choose **Turn on**, or until a task needs the Non-Persistent VM, so they use nothing when idle. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
+- **Persistent VM** and **Non-Persistent VM**: both are off until you choose **Turn on**, or until a task needs the Non-Persistent VM, so they use nothing when idle. A Non-Persistent VM that a task switched on switches itself off about 5 minutes after the task's last step; one you switched on yourself stays on. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
 - **Open AWC Outputs folder**, **Check for updates**, **Open Memory Dashboard**.
 
 The robot shows what the assistant is doing: thinking, typing, using a VM, using memory, or switching internet on for a task. It warns you when the assistant needed a VM that is off, and when a request was too long and got cut (the main cause of made-up answers).
@@ -62,7 +63,7 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 ## Safety
 
 - The VMs run as an unprivileged user with no extra permissions, limited CPU and memory, and no network except the tool server. The Non-Persistent VM also has a read-only system and keeps everything in memory.
-- Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **Non-Persistent VM**'s internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The Persistent VM never gets internet unless you switch it on.
+- Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **Non-Persistent VM**'s internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The Persistent VM never gets internet unless you switch it on. VM internet goes through Windows, so it uses your VPN when Windows does.
 - The browser in the VMs is Firefox with ads and trackers always blocked (EasyList, EasyPrivacy and uBlock filter lists), and with downloads, notifications, location and WebRTC switched off.
 - All web pages and APIs listen on this PC only (127.0.0.1). Keep `config.json` and `stack\secrets` private.
 
@@ -73,7 +74,7 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 | `Setup-AWC.ps1` | Setup and repair; `-Verify` checks without changing anything |
 | `Launch-AI-Workstation.vbs` | Starts the tray (first run creates `config.json`) |
 | `AI-Workstation-Tray.ps1` | Tray icon, status window and menus |
-| `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, health |
+| `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, toolbox, health |
 | `Workstation-Service.ps1` | Starts and stops Ollama and the Docker stack |
 | `Workstation-Monitor.ps1` | Health, activity, context warnings, internet for tasks, and marking new outputs |
 | `Set-AWCVM.ps1` | VM power, internet, reset and file copy |

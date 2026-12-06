@@ -1,0 +1,8 @@
+#!/bin/sh
+# Prints the VM toolbox (the user's list in toolbox.txt) in a readable form.
+echo "AWC VM toolbox. Save results in outputs/ so they reach the user's AWC Outputs folder."
+echo "Programs with windows (GIMP, OBS, Kdenlive, Flameshot) run on a virtual screen: xvfb-run COMMAND."
+tr -d '\r' < /opt/awc/toolbox.txt | awk '
+  /^## / { sub(/^## /, ""); printf "\n%s\n", $0; next }
+  /^#/ || NF < 2 { next }
+  { name = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); printf "  %-26s %s\n", name, $0 }'

@@ -65,6 +65,20 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
     - When the tool server was restarting, the search plug wrongly asked for repair. It no longer does, because search never needed the tool server.
     - The wiring check is quicker, about 2.5 s instead of 6 s. Docker's DNS takes 8 s to give up on the name of a switched-off VM, so the tool server now waits for it for one second at most.
 
+23. **First real use.** Michael asked Open WebUI to extract the audio from a YouTube link in the Non-Persistent VM with internet. It took about 30 s and "did it flawlessly".
+24. **Wiring board, as Michael meant it.** Plugs should be like wires plugged directly between modules, and only between modules where a link really exists: connected, possible but pulled out, or no link at all (nothing shown, cannot be drawn). The board's links:
+    - Open WebUI to Mem0, SearXNG and the VMs.
+    - OpenHands to Mem0 and the VMs.
+    - Built in: Open WebUI, OpenHands and Mem0 to Ollama.
+
+    The model cannot use memory, search or the VMs itself: the apps call them for it. That is why the wires that can be plugged in start at the apps. OpenHands to SearXNG is not built, because OpenHands browses by itself. Every wire can be tested live from inside the app's own container (`stack/wiring/probe.py`).
+25. **VM toolbox** for media, images, PDFs and OCR, archives, data, network and speech to text. It is now the list in `stack/vm/toolbox.txt` (item 27). faster-whisper's own decoder failed with the newer PyAV, so `transcribe` decodes with ffmpeg. A 9-second spoken test transcribed perfectly in 3 s.
+26. **AWC Outputs folder** can be chosen with **Change...** in the control panel. It is kept in the user's `AWC_OUTPUTS` environment variable, which every script reads fresh. There are no extra tray items.
+
+27. **The toolbox became Michael's list** (`stack/vm/toolbox.txt`, the Toolbox tab). His rule: he decides what is on the VMs, and anything that meaningfully improves usefulness belongs there, open source and easy for an LLM to drive. Added LibreOffice (headless), GIMP (batch), Kdenlive with melt, OBS Studio and Flameshot (ShareX is Windows-only), with a virtual screen (`xvfb-run`; it needed `xauth`). The image is 5.3 GB and a rebuild takes about 5 minutes. Checked: a document converts to PDF, GIMP runs in batch mode, OBS starts on the virtual screen.
+28. **The Non-Persistent VM switches itself off when the task is done**, about 5 minutes after the last tool call to it (it was 10 minutes after the last internet lease, which looked like it never closed). A VM Michael switched on himself stays on. Tested with a monitor bound to a stand-in process, because Michael had closed the tray for the night.
+29. **VM internet uses the VPN.** The Non-Persistent VM showed the same public address as Windows (a NordVPN server). If the VPN drops, the VMs fall back to the normal connection unless the VPN's kill switch is on.
+30. **Wire colours.** Built-in wires were blue and turned green after a test, which confused Michael. Now colour is health only and a padlock marks built-in wires; built-in wires are green while Ollama answers. All eight wires tested OK after the change.
 ## Standing rules
 
 - Never run hidden heavy background work on Michael's PC. MLAT training is started and stopped only by him.
@@ -76,8 +90,8 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
 ## Still open
 
 - The tray `PipelineStoppedException`, seen once in November and not reproduced since.
-- Michael has not yet confirmed that tools work in a real Open WebUI chat.
 - OpenHands reaches the MCP tools but has not used them in a real task yet.
 - Watch for a smaller Qwen 4 that fits 8 GB, then test it through the wiring board alongside Qwen 3.5 9B.
-- Michael wants many more functions in the same style; the four built are a start.
+- Michael wants many more functions in the same style; the four built are a start. He will also add more programs to the toolbox.
+- Kdenlive's and OBS's windows only run on the virtual screen; the assistant drives video edits through melt and records with ffmpeg or the recording function. Flameshot installs but has not been tried on a task.
 - The clean-PC install is untested. Docker and Ollama are shared by every Windows user, so a second account can verify but cannot do a separate full install.

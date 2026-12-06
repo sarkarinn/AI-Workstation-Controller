@@ -27,6 +27,16 @@ RUN apt-get update \
  && useradd --create-home --uid 1000 --shell /bin/bash agent \
  && mkdir -p /home/agent/workspace/outputs && chown -R agent:agent /home/agent/workspace
 
+# The toolbox: the user's list of programs in toolbox.txt ("apt" and "pip" lines; the "core"
+# lines above are listed there too, so the whole VM can be seen in one place). Changing the
+# list rebuilds from here: Rebuild on the control panel's Toolbox tab, or
+# Set-AWCVM.ps1 -Action Rebuild. `awc-tools` in a VM prints the list.
+COPY toolbox.txt /opt/awc/toolbox.txt
+COPY bin/install-toolbox bin/awc-tools bin/transcribe /usr/local/bin/
+RUN sed -i 's/\r$//' /usr/local/bin/install-toolbox /usr/local/bin/awc-tools /usr/local/bin/transcribe \
+ && chmod 755 /usr/local/bin/install-toolbox /usr/local/bin/awc-tools /usr/local/bin/transcribe \
+ && install-toolbox /opt/awc/toolbox.txt
+ENV AWC_WHISPER_MODEL=/opt/awc/models/whisper-base
 # Ad and tracker filter lists (the same lists uBlock Origin uses) and a known-malware
 # list for site inspection. Rebuilding the image (Update-AWC.ps1) refreshes them.
 ARG LISTS_DATE=unset
