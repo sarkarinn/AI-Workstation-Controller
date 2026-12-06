@@ -1,0 +1,136 @@
+# AWC stack: chat page, web search, tool server and the two VMs.
+# Start with:  docker compose -f stack/compose.yaml up -d --build
+# Setup-AWC.ps1 creates the secrets folder and runs this for you.
+name: awc
+
+services:
+  awc-chat-openwebui:
+    image: ${OPEN_WEBUI_IMAGE}
+    container_name: awc-chat-openwebui
+    restart: unless-stopped
+    ports: ["${AWC_BIND:-127.0.0.1}:${AWC_WEBUI_PORT:-3000}:8080"]
+    volumes: ["open-webui:/app/backend/data"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # First-run defaults only: once saved, Open WebUI keeps its own settings.
+    environment:
+      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: "searxng"
+      SEARXNG_QUERY_URL: "http://awc-websearch-searxng:8080/search"
+      # VM levers such as clipping a video can take several minutes.
+      AIOHTTP_CLIENT_TIMEOUT: "900"
+    env_file:
+      - path: ./secrets/webui.env
+        required: false
+    networks: [awc-net]
+
+  awc-websearch-searxng:
+    image: ${SEARXNG_IMAGE}
+    container_name: awc-websearch-searxng
+    restart: unless-stopped
+    ports: ["${AWC_BIND:-127.0.0.1}:${AWC_SEARXNG_PORT:-8080}:8080"]
+    environment:
+      SEARXNG_BASE_URL: "http://localhost:${AWC_SEARXNG_PORT:-8080}/"
+    volumes:
+      - "searxng-data:/etc/searxng"
+      - "searxng-cache:/var/cache/searxng"
+    networks: [awc-net]
+
+  awc-tool-server:
+    build: ./tools
+    image: awc-tools:1.0
+    container_name: awc-tool-server
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    secrets: [tools-key, vm-token, mem0-key, mcp-key]
+    # Local only: OpenHands reaches the tools over MCP through this port.
+    ports: ["127.0.0.1:${AWC_TOOLS_PORT:-8765}:8000"]
+    # The only writable folder: the live activity feed, "VM needed" notices and
+    # internet requests that the AWC tray answers.
+    volumes: ["../runtime/signals:/signals"]
+    networks: [awc-net, awc-vm-net, awc-vm-temp-net]
+
+  # The two VMs. They are locked-down Linux containers (Windows 10 Home has no Hyper-V),
+  # off until switched on, so they cost nothing when unused (profile 'vm'). Neither can see
+  # Windows files except AWC Outputs, and neither has internet unless it is switched on from
+  # the tray (Set-AWCVM.ps1) or lent for one task.
+  # Persistent: keeps its files and installed tools until you reset it.
+  awc-vm-keep:
+    build:
+      context: ./vm
+      args:
+        LISTS_DATE: ${AWC_LISTS_DATE:-unset}
+    image: awc-vm:1.0
+    container_name: awc-vm-keep
+    profiles: [vm]
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 4
+    volumes:
+      - "awc-vm-home:/home/agent"
+      # The one Windows folder a VM can see: finished files for the user.
+      - "${AWC_OUTPUTS:-${USERPROFILE}/Documents/AWC Outputs}:/home/agent/workspace/outputs"
+    secrets: [vm-token]
+    networks: [awc-vm-net]
+
+  # Disposable: read-only system, everything else held in memory and erased
+  # whenever it restarts or the assistant asks for a fresh start.
+  awc-vm-disposable:
+    image: awc-vm:1.0
+    container_name: awc-vm-disposable
+    profiles: [vm]
+    # Never starts by itself; a fresh start wipes it in place.
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 3g
+    shm_size: 512m
+    cpus: 4
+    tmpfs:
+      - "/home/agent:uid=1000,gid=1000,mode=0700,size=256m"
+      - "/home/agent/workspace:uid=1000,gid=1000,mode=0700,size=1g"
+      - "/tmp:size=512m"
+    volumes:
+      - "${AWC_OUTPUTS:-${USERPROFILE}/Documents/AWC Outputs}:/home/agent/workspace/outputs"
+    environment:
+      AWC_DISPOSABLE: "1"
+    secrets: [vm-token]
+    networks: [awc-vm-temp-net]
+
+networks:
+  awc-net:
+    name: awc-net
+  awc-vm-net:
+    name: awc-vm-net
+    internal: true
+  awc-vm-temp-net:
+    name: awc-vm-temp-net
+    internal: true
+
+volumes:
+  open-webui:
+    external: true
+  searxng-data:
+    external: true
+  searxng-cache:
+    name: awc-searxng-cache
+  awc-vm-home:
+    name: awc-vm-home
+
+secrets:
+  tools-key:
+    file: ./secrets/tools-key.txt
+  vm-token:
+    file: ./secrets/vm-token.txt
+  mem0-key:
+    file: ./secrets/mem0-key.txt
+  mcp-key:
+    file: ./secrets/mcp-key.txt

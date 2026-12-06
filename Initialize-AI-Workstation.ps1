@@ -49,22 +49,16 @@ try {
     }
 
     $inventory = @(Invoke-DockerCheck ps -a --format '{{.Names}}')
-    if ('open-webui' -cnotin $inventory) {
-        if ((Show-LaunchMessage 'The open-webui container was not found. Create it with host port 3000, then launch the controller again. Open the Open WebUI guide?' 'YesNo') -eq 'Yes') {
-            Start-Process 'https://docs.openwebui.com/getting-started/quick-start/'
+    foreach ($needed in 'awc-chat-openwebui', 'awc-websearch-searxng') {
+        if ($needed -cnotin $inventory) {
+            Show-LaunchMessage "The $needed container was not found. Run Setup-AWC.ps1 (right-click, Run with PowerShell), then launch the controller again." 'OK' | Out-Null
+            return
         }
-        return
-    }
-    if ('searxng' -cnotin $inventory) {
-        if ((Show-LaunchMessage 'The searxng container was not found. Create it with host port 8080, then launch the controller again. Open the SearXNG guide?' 'YesNo') -eq 'Yes') {
-            Start-Process 'https://docs.searxng.org/admin/installation-docker.html'
-        }
-        return
     }
 
     # HostConfig describes published ports even when a container is stopped.
     $ports = @{}
-    foreach ($name in 'open-webui', 'searxng') {
+    foreach ($name in 'awc-chat-openwebui', 'awc-websearch-searxng') {
         $bindings = Invoke-DockerCheck inspect --format '{{json .HostConfig.PortBindings}}' $name | ConvertFrom-Json
         $hostPorts = @($bindings.'8080/tcp' | ForEach-Object { [int]$_.HostPort } |
             Where-Object { $_ -ge 1 -and $_ -le 65535 } | Sort-Object -Unique)
@@ -77,8 +71,8 @@ try {
     [IO.Directory]::CreateDirectory($models) | Out-Null
     $settings = [ordered]@{
         ollama = [ordered]@{ executable = $ollamaExe; models = $models; host = '127.0.0.1'; port = 11434 }
-        docker = [ordered]@{ webui_container = 'open-webui'; searxng_container = 'searxng' }
-        interface = [ordered]@{ webui_port = $ports['open-webui']; searxng_port = $ports['searxng'] }
+        docker = [ordered]@{ webui_container = 'awc-chat-openwebui'; searxng_container = 'awc-websearch-searxng' }
+        interface = [ordered]@{ webui_port = $ports['awc-chat-openwebui']; searxng_port = $ports['awc-websearch-searxng'] }
         monitor = [ordered]@{ interval_seconds = 5 }
     }
     $temp = Join-Path $PSScriptRoot ('config.' + [Guid]::NewGuid().ToString('N') + '.tmp')

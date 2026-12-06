@@ -33,6 +33,13 @@ function Invoke-Docker([string]$Command, [string]$Container) {
         throw "docker $Command $Container failed: $($output -join ' ')"
     }
 }
+function Invoke-Compose([string[]]$Arguments) {
+    # Compose reports progress on stderr; only the exit code signals failure.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $output = & docker compose -f $composeFile @Arguments 2>&1 } finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0) { throw "docker compose $($Arguments -join ' ') failed: $($output -join ' ')" }
+}
 try {
     $settings = Read-WorkstationConfig
     $ollamaExe = [Environment]::ExpandEnvironmentVariables([string]$settings.ollama.executable)
@@ -49,22 +56,44 @@ try {
         if (-not (Test-Path -LiteralPath $models)) { throw "Ollama model directory missing: $models" }
         $env:OLLAMA_HOST = $ollamaHost + ':' + $ollamaPort
         $env:OLLAMA_MODELS = $models
+        # Model defaults. Ollama's own default window (4096 tokens) silently truncates
+        # long agent prompts, which shows up as hallucinated file contents.
+        $contextLength = 32768
+        if ($settings.ollama.context_length) { $contextLength = [int]$settings.ollama.context_length }
+        $kvCacheType = 'q8_0'
+        if ($settings.ollama.kv_cache_type) { $kvCacheType = [string]$settings.ollama.kv_cache_type }
+        $env:OLLAMA_CONTEXT_LENGTH = [string]$contextLength
+        $env:OLLAMA_FLASH_ATTENTION = '1'
+        $env:OLLAMA_KV_CACHE_TYPE = $kvCacheType
         $existing = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
             Where-Object { $_.ExecutablePath -eq $ollamaExe })
         if ($existing.Count -eq 0) {
             $env:OLLAMA_DEBUG = '1'
             $stdoutLog = Join-Path $runtimeDir 'Ollama-stdout.log'
             $stderrLog = Join-Path $runtimeDir 'Ollama-stderr.log'
+            # Debug logging grows quickly: keep one previous log and start fresh above 20 MB.
+            if ((Test-Path -LiteralPath $stderrLog) -and (Get-Item -LiteralPath $stderrLog).Length -gt 20MB) {
+                Move-Item -LiteralPath $stderrLog -Destination ($stderrLog + '.old') -Force
+            }
             Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WorkingDirectory (Split-Path -Parent $ollamaExe) -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -WindowStyle Hidden
-            Write-Log 'Started configured Ollama with diagnostic logging.'
+            Write-Log "Started configured Ollama with diagnostic logging (context $contextLength, KV cache $kvCacheType)."
         } else {
             Write-Log 'Configured Ollama already running; diagnostic logging may be unavailable.'
         }
     }
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop and check PATH.' }
+    # The Compose stack (stack\compose.yaml) creates any missing containers:
+    # Open WebUI, SearXNG and the tool server. The VMs start only when switched on.
+    $composeFile = Join-Path $PSScriptRoot 'stack\compose.yaml'
+    $useCompose = (Test-Path -LiteralPath $composeFile) -and
+        (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stack\secrets\tools-key.txt'))
     if ($Action -eq 'Start') {
-        Invoke-Docker 'start' $webuiContainer
-        Invoke-Docker 'start' $searxContainer
+        if ($useCompose) {
+            Invoke-Compose @('up', '-d')
+        } else {
+            Invoke-Docker 'start' $webuiContainer
+            Invoke-Docker 'start' $searxContainer
+        }
         $ready = $false
         for ($i=0; $i -lt 45; $i++) {
             try {
@@ -77,8 +106,13 @@ try {
         Start-Process $webuiUrl
         Write-Log 'Workstation started; Open WebUI opened.'
     } else {
-        Invoke-Docker 'stop' $webuiContainer
-        Invoke-Docker 'stop' $searxContainer
+        if ($useCompose) {
+            # Include the on-demand VMs so nothing is left running.
+            Invoke-Compose @('--profile', 'vm', 'stop')
+        } else {
+            Invoke-Docker 'stop' $webuiContainer
+            Invoke-Docker 'stop' $searxContainer
+        }
         $processes = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
             Where-Object { $_.ExecutablePath -eq $ollamaExe })
         foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }

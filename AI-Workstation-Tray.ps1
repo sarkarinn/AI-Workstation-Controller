@@ -1,4 +1,4 @@
-﻿# AI Workstation Tray v0.8.2-dev resizable mascot window - minimalist status window; Windows PowerShell 5.1
+# AI Workstation Tray v0.8.2-dev resizable mascot window - minimalist status window; Windows PowerShell 5.1
 # UI is never blocked by HTTP or Docker checks.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -204,12 +204,55 @@ foreach ($name in @('Offline', 'Starting', 'Ready', 'Stopping', 'Error', 'Thinki
 }
 $tray.Icon = $script:mascotIcons['Offline']
 $tray.Text = 'AI Workstation - checking'
+function Add-MemoryDashboardMenuItem($trayMenu, $memoryConfig) {
+    $dashboardUri = $null
+    if (-not [uri]::TryCreate([string]$memoryConfig.dashboard_url, [UriKind]::Absolute, [ref]$dashboardUri)) { return }
+    if ($dashboardUri.Scheme -notin @('http', 'https') -or !$dashboardUri.IsLoopback -or $dashboardUri.UserInfo) { return }
+
+    $item = $trayMenu.Items.Add('Open Memory Dashboard')
+    $item.Tag = $dashboardUri.AbsoluteUri
+    $item.add_Click({
+        param($sender, $eventArgs)
+        try {
+            Start-Process -FilePath ([string]$sender.Tag) -ErrorAction Stop
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'AI Workstation Memory Dashboard') | Out-Null
+        }
+    })
+}
+
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add('Open WebUI')
 $startItem = $menu.Items.Add('Start AI Workstation')
 $stopItem = $menu.Items.Add('Stop AI Workstation')
 [void]$menu.Items.Add('-')
 $statusItem = $menu.Items.Add('Show status')
+# The control panel: wiring board, live activity and health checks, in its own window.
+$panelScript = Join-Path $root 'AWC-ControlPanel.ps1'
+function Open-ControlPanel([string]$Tab = 'Wiring') {
+    try {
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $panelScript + '" -Tab ' + $Tab) -ErrorAction Stop
+    } catch {
+        Write-TrayError -ErrorRecord $_
+    }
+}
+if (Test-Path -LiteralPath $panelScript) {
+    $panelItem = $menu.Items.Add('Open control panel (wiring, live activity, health)')
+    $panelItem.add_Click({ Open-ControlPanel 'Wiring' })
+}
+Add-MemoryDashboardMenuItem $menu $settings.mem0
+# Updates run in a visible window that explains each step and asks before installing.
+$updateScript = Join-Path $root 'Update-AWC.ps1'
+if (Test-Path -LiteralPath $updateScript) {
+    $updateItem = $menu.Items.Add('Check for updates')
+    $updateItem.add_Click({
+        try {
+            Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -NoExit -File "' + $updateScript + '"') -ErrorAction Stop
+        } catch {
+            Write-TrayError -ErrorRecord $_
+        }
+    })
+}
 [void]$menu.Items.Add('-')
 $exitItem = $menu.Items.Add('Exit controller')
 $tray.ContextMenuStrip = $menu
@@ -226,12 +269,232 @@ $uiRed = [System.Drawing.Color]::FromArgb(224, 126, 126)
 $form = New-Object System.Windows.Forms.Form
 $form.Icon = $script:mascotIcons['Offline']
 $form.Text = 'AI Workstation Status'
-$form.ClientSize = New-Object System.Drawing.Size(420, 324)
+$optionalServices = @()
+foreach ($item in @(
+    @{ Key='OpenHands'; Name='OpenHands'; Config=$settings.openhands },
+    @{ Key='Mem0'; Name='Memory (Mem0)'; Config=$settings.mem0 }
+)) {
+    $uri = $null
+    if ([uri]::TryCreate([string]$item.Config.health_url, [UriKind]::Absolute, [ref]$uri) -and
+        $uri.IsLoopback -and !$uri.UserInfo -and $uri.Scheme -in @('http', 'https')) {
+        $optionalServices += @{ Key=$item.Key; Name=$item.Name; Port=$uri.Port; Uri=$uri; State='Checking' }
+    }
+}
+# Optional safety tier: two Linux VM containers (stack\compose.yaml).
+# The QEMU AI-Lab VM was archived on 6 December 2026; these replace it.
+$vmScript = Join-Path $root 'Set-AWCVM.ps1'
+if (Test-Path -LiteralPath $vmScript) {
+    $optionalServices += @{ Key='VM'; Name='VM (keeps files)'; Port='None'; Container='awc-vm-keep'; VM='Persistent'; State='Checking'; Internet=$false }
+    $optionalServices += @{ Key='VMTemp'; Name='Disposable VM'; Port='None'; Container='awc-vm-disposable'; VM='Disposable'; State='Checking'; Internet=$false }
+}
+
+# VM menus: plain-language controls for the optional safety tier.
+# Each VM gets its own submenu; ticks and the status rows show whether internet is on.
+$script:vmOperation = $null
+$script:vmOperationItem = $null
+$script:vmOperationAction = ''
+$script:vmRefreshUntil = [datetime]::MinValue
+$vmMenus = @{}
+function Start-VMAction($Item, [string]$Action) {
+    if ($script:vmOperation -and !$script:vmOperation.HasExited) {
+        $tray.ShowBalloonTip(3000, 'AI Workstation VM', 'Still finishing the last VM change. Try again in a moment.', [System.Windows.Forms.ToolTipIcon]::Info)
+        return
+    }
+    try {
+        if ($script:vmOperation) { $script:vmOperation.Dispose() }
+        $script:vmOperation = Start-HiddenScript $vmScript ('-Action ' + $Action + ' -VM ' + $Item.VM)
+        $script:vmOperationItem = $Item
+        $script:vmOperationAction = $Action
+        $Item.Pending = switch ($Action) {
+            'InternetOn' { 'Switching' }
+            'InternetOff' { 'Switching' }
+            'Reset' { 'Erasing' }
+            'On' { 'Starting' }
+            'Off' { 'Stopping' }
+            default { '' }
+        }
+        Update-VMMenus
+    } catch {
+        Write-TrayError -ErrorRecord $_
+    }
+}
+function Update-VMOperation {
+    $op = $script:vmOperation
+    if (!$op -or !$op.HasExited) { return }
+    $item = $script:vmOperationItem
+    $ok = $op.ExitCode -eq 0
+    $op.Dispose()
+    $script:vmOperation = $null
+    $item.Pending = ''
+    $name = $item.Name
+    $text = if (!$ok) {
+        "That didn't work for the $name. Details are in runtime\Workstation.log."
+    } else {
+        switch ($script:vmOperationAction) {
+            'InternetOn' { $item.Internet = $true; "Internet is now ON for the $name." }
+            'InternetOff' { $item.Internet = $false; "Internet is now OFF for the $name." }
+            'Reset' { $item.Internet = $false; "The $name has been erased and restarted. Internet is off." }
+            'CopyFiles' { "Copied the $name files to Documents\AWC VM Files." }
+            'On' { $item.Internet = $false; "The $name is on. Internet is off." }
+            'Off' { "The $name is off." }
+        }
+    }
+    $icon = if ($ok) { [System.Windows.Forms.ToolTipIcon]::Info } else { [System.Windows.Forms.ToolTipIcon]::Warning }
+    $tray.ShowBalloonTip(5000, 'AI Workstation VM', $text, $icon)
+    # Confirm the new state with Docker for the next few seconds, even with the window closed.
+    $script:vmRefreshUntil = (Get-Date).AddSeconds(12)
+    $script:optionalNextCheck = [datetime]::MinValue
+    Update-VMMenus
+}
+function Get-VMStatusText($Item) {
+    if ($Item.Pending) { return $Item.Pending + '...' }
+    if ($Item.State -in @('Stopped','Not installed')) { return 'Off' }
+    if ($Item.State -ne 'Ready') { return $Item.State }
+    if ($Item.Internet) { return 'Internet on' }
+    return 'No internet'
+}
+function Update-VMMenus {
+    foreach ($item in $optionalServices | Where-Object VM) {
+        $m = $vmMenus[$item.Key]
+        if (!$m) { continue }
+        $known = $item.State -eq 'Ready'
+        $m.Root.Text = $item.Name + ' - ' + (Get-VMStatusText $item)
+        $m.On.Checked = $known -and $item.Internet
+        $m.Off.Checked = $known -and !$item.Internet
+        $idle = !$item.Pending -and $known
+        foreach ($entry in @($m.On, $m.Off, $m.Copy, $m.Reset)) { $entry.Enabled = $idle }
+        # One switch: Turn on when it is off, Turn off when it is running. Everything else is greyed out while off.
+        $m.Power.Text = if ($known) { 'Turn off' } else { 'Turn on' }
+        $m.Power.Enabled = !$item.Pending -and $item.State -ne 'Checking'
+    }
+}
+$vmItems = @($optionalServices | Where-Object VM)
+function Get-VMItemByTag($Sender) { $optionalServices | Where-Object { $_.Key -eq $Sender.Tag } | Select-Object -First 1 }
+foreach ($vmItem in $vmItems) {
+    $sbRoot = New-Object System.Windows.Forms.ToolStripMenuItem($vmItem.Name)
+    $sbPower = New-Object System.Windows.Forms.ToolStripMenuItem('Turn on')
+    $sbOn = New-Object System.Windows.Forms.ToolStripMenuItem('Internet on')
+    $sbOff = New-Object System.Windows.Forms.ToolStripMenuItem('Internet off')
+    $sbCopy = New-Object System.Windows.Forms.ToolStripMenuItem('Copy its files to Documents')
+    $sbResetText = if ($vmItem.VM -eq 'Disposable') { 'Wipe it now' } else { 'Reset (erase everything in it)' }
+    $sbReset = New-Object System.Windows.Forms.ToolStripMenuItem($sbResetText)
+    foreach ($entry in @($sbPower, $sbOn, $sbOff, $sbCopy, $sbReset)) { $entry.Tag = $vmItem.Key }
+    [void]$sbRoot.DropDownItems.Add($sbPower)
+    [void]$sbRoot.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    $sbPower.add_Click({
+        $target = Get-VMItemByTag $this
+        Start-VMAction $target $(if ($target.State -eq 'Ready') { 'Off' } else { 'On' })
+    })
+    [void]$sbRoot.DropDownItems.Add($sbOn)
+    [void]$sbRoot.DropDownItems.Add($sbOff)
+    [void]$sbRoot.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    [void]$sbRoot.DropDownItems.Add($sbCopy)
+    [void]$sbRoot.DropDownItems.Add($sbReset)
+    $sbOn.add_Click({ Start-VMAction (Get-VMItemByTag $this) 'InternetOn' })
+    $sbOff.add_Click({ Start-VMAction (Get-VMItemByTag $this) 'InternetOff' })
+    $sbCopy.add_Click({ Start-VMAction (Get-VMItemByTag $this) 'CopyFiles' })
+    $sbReset.add_Click({
+        $target = Get-VMItemByTag $this
+        $answer = [System.Windows.Forms.MessageBox]::Show(
+            "Erase everything in the $($target.Name) and start it fresh? Copy any files you want to keep first.",
+            'Reset VM', 'YesNo', 'Warning')
+        if ($answer -eq 'Yes') { Start-VMAction $target 'Reset' }
+    })
+    $vmMenus[$vmItem.Key] = @{ Root=$sbRoot; Power=$sbPower; On=$sbOn; Off=$sbOff; Copy=$sbCopy; Reset=$sbReset }
+    $menu.Items.Insert($menu.Items.IndexOf($exitItem), $sbRoot)
+}
+if ($vmItems.Count) {
+    # Where finished files land, and a plain record of everything run in a VM.
+    $outputsItem = New-Object System.Windows.Forms.ToolStripMenuItem('Open AWC Outputs folder')
+    $outputsItem.add_Click({
+        $folder = if ($env:AWC_OUTPUTS) { $env:AWC_OUTPUTS } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
+        [System.IO.Directory]::CreateDirectory($folder) | Out-Null
+        Start-Process explorer.exe -ArgumentList ('"' + $folder + '"')
+    })
+    $menu.Items.Insert($menu.Items.IndexOf($exitItem), $outputsItem)
+    $menu.Items.Insert($menu.Items.IndexOf($exitItem), (New-Object System.Windows.Forms.ToolStripSeparator))
+    Update-VMMenus
+}
+$optionalHeight = 30 * $optionalServices.Count
+$script:optionalNextCheck = [datetime]::MinValue
+$optionalHttp = $null
+if ($optionalServices | Where-Object Uri) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    $handler.UseProxy = $false
+    $optionalHttp = New-Object System.Net.Http.HttpClient($handler)
+    $optionalHttp.Timeout = [TimeSpan]::FromSeconds(3)
+}
+
+function Start-ContainerProbe($Item, [datetime]$Now) {
+    # One docker call reports both the state and the networks; 'bridge' means internet is on.
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = 'docker.exe'
+    $info.Arguments = 'inspect -f "{{.State.Status}} {{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}" ' + $Item.Container
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    try {
+        $Item.Process = [System.Diagnostics.Process]::Start($info)
+        $Item.Deadline = $Now.AddSeconds(6)
+    } catch [System.ComponentModel.Win32Exception] {
+        $Item.State = 'Unavailable'
+    }
+}
+
+function Update-OptionalServices([datetime]$Now) {
+    foreach ($item in $optionalServices) {
+        if ($item.Task -and $item.Task.IsCompleted) {
+            $item.State = 'Unreachable'
+            if ($item.Task.Status -eq 'RanToCompletion') {
+                $response = $item.Task.Result
+                if ($response.IsSuccessStatusCode) { $item.State = 'Ready' }
+                $response.Dispose()
+            } elseif ($item.Task.IsFaulted) {
+                [void]$item.Task.Exception
+            }
+            $item.Task = $null
+        }
+        if ($item.Process -and ($item.Process.HasExited -or $Now -ge $item.Deadline)) {
+            $item.State = 'Unavailable'
+            if ($item.Process.HasExited) {
+                if ($item.Process.ExitCode -eq 0) {
+                    $words = $item.Process.StandardOutput.ReadToEnd().Trim() -split '\s+'
+                    $item.Internet = $words -contains 'bridge'
+                    $item.State = switch ($words[0]) {
+                        'running' { 'Ready' }
+                        'restarting' { 'Restarting' }
+                        default { 'Stopped' }
+                    }
+                } else {
+                    $item.State = 'Not installed'
+                }
+            } else {
+                try { $item.Process.Kill() } catch [InvalidOperationException] {}
+            }
+            $item.Process.Dispose()
+            $item.Process = $null
+        }
+    }
+    $refreshing = $Now -lt $script:vmRefreshUntil -or $script:vmOperation
+    if ($Now -lt $script:optionalNextCheck -or (!$form.Visible -and !$menu.Visible -and !$refreshing)) { return }
+    $script:optionalNextCheck = $Now.AddSeconds($(if ($refreshing) { 2 } else { 5 }))
+    foreach ($item in $optionalServices) {
+        if ($item.Uri -and !$item.Task) {
+            $item.Task = $optionalHttp.GetAsync($item.Uri, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+        } elseif ($item.Container -and !$item.Process -and !$item.Pending) {
+            Start-ContainerProbe $item $Now
+        }
+    }
+}
+$form.ClientSize = New-Object System.Drawing.Size(420, (324 + $optionalHeight))
 $form.StartPosition = 'CenterScreen'
 # Resizable, with the original compact dimensions as the minimum.
 $form.FormBorderStyle = 'Sizable'
 $form.MaximizeBox = $true
-$form.MinimumSize = New-Object System.Drawing.Size(436, 363)
+$form.MinimumSize = New-Object System.Drawing.Size(436, (363 + $optionalHeight))
 $form.BackColor = $uiBg
 $form.ForeColor = $uiText
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
@@ -265,7 +528,7 @@ $form.Controls.Add($mascotTitle)
 $mascotSubtitle = New-Object System.Windows.Forms.Label
 $mascotSubtitle.ForeColor = $uiMuted
 $mascotSubtitle.Location = New-Object System.Drawing.Point(100, 88)
-$mascotSubtitle.Size = New-Object System.Drawing.Size(295, 25)
+$mascotSubtitle.Size = New-Object System.Drawing.Size(295, 34)
 $form.Controls.Add($mascotSubtitle)
 
 $separator = New-Object System.Windows.Forms.Panel
@@ -295,6 +558,7 @@ $serviceInfo = @(
     @{ Key='WebUI'; Name='Open WebUI'; Port=[int]$settings.interface.webui_port },
     @{ Key='SearXNG'; Name='SearXNG'; Port=[int]$settings.interface.searxng_port }
 )
+$serviceInfo += $optionalServices
 for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $info = $serviceInfo[$i]
     $y = 139 + ($i * 30)
@@ -446,7 +710,7 @@ function Update-StatusLayout {
         $w = $form.ClientSize.Width
         $h = $form.ClientSize.Height
         $extra = if ($script:operationLayoutVisible) { 58 } else { 0 }
-        $baseHeight = 324 + $extra
+        $baseHeight = 324 + $extra + $optionalHeight
         $growth = [math]::Max(0, $h - $baseHeight)
         $right = $w - 18
         $contentWidth = $w - 36
@@ -493,8 +757,8 @@ function Update-StatusLayout {
         $portHeading.Location = New-Object System.Drawing.Point(($w - 213), $headingTop)
         $statusHeading.Location = New-Object System.Drawing.Point(($w - 136), $headingTop)
         $serviceShift = $growth + 24
-        foreach ($i in 0..2) {
-            $key = @('Ollama','WebUI','SearXNG')[$i]
+        for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
+            $key = $serviceInfo[$i].Key
             $row = $serviceRows[$key]
             $row.Dot.Top = 147 + ($i * 30) + $serviceShift
             $row.Value.Top = 139 + ($i * 30) + $serviceShift
@@ -510,13 +774,13 @@ function Update-StatusLayout {
                 $control.Left = $w - 213
             }
         }
-        $activity.Top = 232 + $serviceShift
+        $activity.Top = 232 + $serviceShift + $optionalHeight
         $activity.Width = $contentWidth
-        $progressPanel.Top = 261 + $serviceShift
+        $progressPanel.Top = 261 + $serviceShift + $optionalHeight
         $progressPanel.Width = $contentWidth
         $progressLabel.Width = $contentWidth
         $progressBar.Width = $contentWidth - 4
-        $buttonTop = 261 + $serviceShift + $extra
+        $buttonTop = 261 + $serviceShift + $extra + $optionalHeight
         $openButton.Top = $buttonTop
         $startButton.Top = $buttonTop
         $stopButton.Top = $buttonTop
@@ -583,6 +847,86 @@ function Read-ActivitySignal {
     }
 }
 
+# Context warning written by the monitor when Ollama truncates a prompt.
+$warningFile = Join-Path $runtimeDir 'Workstation-Warning.json'
+$script:warningText = ''
+$script:warningUntil = [datetime]::MinValue
+$script:lastWarningStamp = ''
+$script:lastWarningRead = [datetime]::MinValue
+$contextLength = if ($settings.ollama.context_length) { [int]$settings.ollama.context_length } else { 32768 }
+# The tool server writes this when the assistant tried to use a VM that is switched off.
+$vmSignalFile = Join-Path $runtimeDir 'signals\vm-needed.json'
+$script:lastVMSignal = ''
+$script:warningTitle = ''
+$script:warningVM = ''
+$vmActivityFile = Join-Path $runtimeDir 'signals\activity.json'
+$vmActivityLog = Join-Path $runtimeDir 'signals\activity.log'
+$script:lastVMActivity = ''
+$script:vmActivityText = ''
+$script:vmActivityUntil = [datetime]::MinValue
+$script:vmActivityTitle = 'Using a VM'
+function Read-VMActivity([datetime]$Now) {
+    if (-not (Test-Path -LiteralPath $vmActivityFile)) { return }
+    try {
+        $data = Get-Content -LiteralPath $vmActivityFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ([string]$data.at -eq $script:lastVMActivity) { return }
+        $script:lastVMActivity = [string]$data.at
+        $stamp = [datetime]::Parse([string]$data.at)
+        if (($Now - $stamp).TotalSeconds -gt 60) { return }
+        $detail = ([string]$data.detail -replace '\s+', ' ').Trim()
+        if ($detail.Length -gt 70) { $detail = $detail.Substring(0, 67) + '...' }
+        $who = if ($data.source -and $data.source -ne 'Open WebUI') { "$($data.source): " } else { '' }
+        $script:vmActivityText = "$who$($data.label) $($data.action)" + $(if ($detail) { ": $detail" } else { '' })
+        # The robot's headline follows the module the assistant is using.
+        $script:vmActivityTitle = switch -Wildcard ([string]$data.module) { 'vm-*' { 'Using a VM' } 'memory' { 'Using memory' } 'internet' { 'Internet for a task' } default { 'Working' } }
+        # A task still running stays on screen longer than a quick step.
+        $script:vmActivityUntil = $Now.AddSeconds($(if ([string]$data.level -eq 'working') { 90 } else { 20 }))
+    } catch {
+        # Invalid or partially written activity data is ignored.
+    }
+}
+function Read-VMSignal([datetime]$Now) {
+    Read-VMActivity $Now
+    if (-not (Test-Path -LiteralPath $vmSignalFile)) { return }
+    try {
+        $data = Get-Content -LiteralPath $vmSignalFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ([string]$data.at -eq $script:lastVMSignal) { return }
+        $script:lastVMSignal = [string]$data.at
+        $stamp = [datetime]::Parse([string]$data.at)
+        if (($Now - $stamp).TotalMinutes -gt 10) { return }
+        $label = [string]$data.label
+        $script:warningTitle = 'VM needed'
+        $script:warningVM = [string]$data.vm
+        $script:warningText = "The assistant needs the $label, but it is off. Turn it on from this menu."
+        $script:warningUntil = $Now.AddMinutes(5)
+        $tray.ShowBalloonTip(6000, 'AI Workstation: VM needed', "The assistant tried to use the $label, but it is off. Right-click the robot and choose Turn on.", [System.Windows.Forms.ToolTipIcon]::Warning)
+    } catch {
+        # Invalid or partially written signal data is ignored.
+    }
+}
+function Read-WarningSignal {
+    $now = Get-Date
+    if (($now - $script:lastWarningRead).TotalMilliseconds -lt 1000) { return }
+    $script:lastWarningRead = $now
+    Read-VMSignal $now
+    if (-not (Test-Path -LiteralPath $warningFile)) { return }
+    try {
+        $data = Get-Content -LiteralPath $warningFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ([string]$data.at -eq $script:lastWarningStamp) { return }
+        $script:lastWarningStamp = [string]$data.at
+        $stamp = [datetime]::Parse([string]$data.at)
+        if (($now - $stamp).TotalMinutes -gt 10) { return }
+        $detail = if ([int]$data.prompt -gt 0) { " ($([int]$data.prompt) tokens into $([int]$data.limit))" } else { '' }
+        $script:warningTitle = 'Prompt cut short'
+        $script:warningVM = ''
+        $script:warningText = "The last request was too long$detail, so answers may miss information."
+        $script:warningUntil = $stamp.AddMinutes(10)
+        $tray.ShowBalloonTip(6000, 'AI Workstation: prompt cut short', $script:warningText + ' Use a shorter request or a larger context.', [System.Windows.Forms.ToolTipIcon]::Warning)
+    } catch {
+        # Invalid or partially written warning data is ignored.
+    }
+}
+
 function Get-MascotState {
     if ($script:phase -eq 'Executing' -or $script:phase -eq 'Verifying') {
         if ($script:operationName -eq 'Start') { return 'Starting' }
@@ -619,11 +963,31 @@ function Finish-Operation([string]$Result, [bool]$Success) {
 }
 
 function Update-View {
+    foreach ($item in $optionalServices) {
+        $row = $serviceRows[$item.Key]
+        $color = if ($item.State -ne 'Ready') { $uiMuted } elseif ($item.Internet) { $uiAmber } else { $uiGreen }
+        $row.Value.Text = if ($item.VM) { Get-VMStatusText $item } else { $item.State }
+        $row.Value.ForeColor = $color
+        $row.Dot.BackColor = $color
+    }
     $mascotState = Get-MascotState
-    $overall.Text = if ($mascotState -eq 'Ready' -or $script:activityState -and $script:latest) { 'Online' } elseif ($mascotState -eq 'Offline') { 'Offline' } elseif ($mascotState -eq 'Error') { 'Attention' } else { $mascotState }
+    # A 'VM needed' warning ends as soon as that VM is running.
+    if ($script:warningVM) {
+        $needed = $optionalServices | Where-Object { $_.VM -eq $script:warningVM } | Select-Object -First 1
+        if ($needed -and $needed.State -eq 'Ready') { $script:warningText = ''; $script:warningVM = '' }
+    }
+    $warningActive = $script:warningText -and (Get-Date) -lt $script:warningUntil
+    # A warning is shown by the robot, where the eye goes first, while nothing else is happening.
+    if ($warningActive -and $mascotState -eq 'Ready') { $mascotState = 'Warning' }
+    # While the assistant works in a VM, the robot says so and shows what it ran.
+    $vmBusy = $script:vmActivityText -and (Get-Date) -lt $script:vmActivityUntil
+    if ($vmBusy -and $mascotState -in @('Ready','Thinking','Typing')) { $mascotState = 'Working' }
+    $overall.Text = if ($mascotState -in @('Ready','Warning') -or $script:activityState -and $script:latest) { 'Online' } elseif ($mascotState -eq 'Offline') { 'Offline' } elseif ($mascotState -eq 'Error') { 'Attention' } else { $mascotState }
     $overall.ForeColor = if ($overall.Text -eq 'Online') { $uiGreen } elseif ($overall.Text -eq 'Attention') { $uiRed } else { $uiMuted }
-    $mascotTitle.Text = $mascotState
-    $mascotSubtitle.Text = if ($mascotState -eq 'Ready') { 'Waiting for activity' } elseif ($mascotState -eq 'Thinking') { 'Processing your request' } elseif ($mascotState -eq 'Typing') { 'Generating a response' } elseif ($mascotState -eq 'Offline') { 'Workstation is offline' } elseif ($mascotState -eq 'Error') { 'Check the service statuses below' } else { 'Workstation activity' }
+    $mascotTitle.Text = if ($mascotState -eq 'Warning') { $script:warningTitle } elseif ($mascotState -eq 'Working') { $script:vmActivityTitle } else { $mascotState }
+    $mascotTitle.ForeColor = if ($mascotState -eq 'Warning') { $uiAmber } else { $uiText }
+    $mascotSubtitle.ForeColor = if ($mascotState -eq 'Warning') { $uiAmber } else { $uiMuted }
+    $mascotSubtitle.Text = if ($mascotState -eq 'Ready') { "Waiting for activity - context $([int]($contextLength / 1024))K tokens" } elseif ($mascotState -eq 'Thinking') { 'Processing your request' } elseif ($mascotState -eq 'Typing') { 'Generating a response' } elseif ($mascotState -eq 'Offline') { 'Workstation is offline' } elseif ($mascotState -eq 'Error') { 'Check the service statuses below' } elseif ($mascotState -eq 'Warning') { $script:warningText } elseif ($mascotState -eq 'Working' -and $vmBusy) { $script:vmActivityText } else { 'Workstation activity' }
 
     foreach ($key in @('Ollama','WebUI','SearXNG')) {
         $value = if ($script:latest) { [string]$script:latest.$key } else { 'Checking...' }
@@ -644,8 +1008,10 @@ function Update-View {
         $tray.Text = 'AI Workstation - services unavailable'
     }
     $activity.Text = $script:message
+    $activity.ForeColor = $uiMuted
     if ($script:phase -eq 'Idle' -and -not $script:monitorProblem -and $script:latest) {
         $activity.Text = 'Last checked ' + $script:lastChecked.ToString('HH:mm:ss')
+
     }
     Set-MascotState $mascotState
 }
@@ -703,6 +1069,9 @@ $timer.add_Tick({
     # Read status at most once per second; animate smoothly five times a second.
     if (($now - $script:lastMonitorRead).TotalMilliseconds -ge 1000) {
         $script:lastMonitorRead = $now
+        Update-OptionalServices $now
+        Update-VMOperation
+        Update-VMMenus
         $script:monitorProblem = ''
         if (Test-Path -LiteralPath $statusFile) {
         try {
@@ -738,6 +1107,9 @@ $timer.add_Tick({
                 Finish-Operation "$($script:operationName) failed (exit $code). See runtime\Workstation.log." $false
             } else {
                 $script:phase = 'Verifying'
+                if ($now -ge $script:deadline) {
+                    $script:deadline = $now.AddSeconds(20)
+                }
             }
         }
         if ($script:phase -eq 'Executing' -or $script:phase -eq 'Verifying') {
@@ -761,6 +1133,8 @@ $timer.add_Tick({
             if ($script:phase -eq 'Verifying' -and $count -eq 3) {
                 $verb = if ($script:operationName -eq 'Start') { 'running' } else { 'unavailable' }
                 Finish-Operation "Success: all three services confirmed $verb." $true
+            } elseif ($now -ge $script:deadline -and $script:phase -eq 'Executing') {
+                $script:message = "$($script:operationName) is taking longer than expected. Waiting for the command to exit."
             } elseif ($now -ge $script:deadline) {
                 Finish-Operation "$($script:operationName) timed out. Check runtime\Workstation.log and service statuses." $false
             } else {
@@ -777,6 +1151,7 @@ $timer.add_Tick({
         $script:message = $script:monitorProblem
     }
     Read-ActivitySignal
+    Read-WarningSignal
     Update-View
     } catch {
         Write-TrayError -ErrorRecord $_
@@ -803,6 +1178,16 @@ try {
 } finally {
     [AIWorkstationTrayLifecycleDiagnostics]::Write('CLEANUP_BEGIN', 'Tray cleanup started.')
     $timer.Stop()
+    if ($script:vmOperation) { $script:vmOperation.Dispose() }
+    if ($optionalHttp) { $optionalHttp.Dispose() }
+    foreach ($item in $optionalServices) {
+        if ($item.Process) {
+            if (!$item.Process.HasExited) {
+                try { $item.Process.Kill() } catch [InvalidOperationException] {}
+            }
+            $item.Process.Dispose()
+        }
+    }
     if ($script:monitor -and -not $script:monitor.HasExited) {
         Stop-Process -Id $script:monitor.Id -Force -ErrorAction SilentlyContinue
     }

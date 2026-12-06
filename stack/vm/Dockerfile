@@ -1,0 +1,47 @@
+# AWC VM: a Linux workspace the assistant uses for risky, untrusted or heavy tasks.
+# It is a Docker container rather than a full virtual machine (Windows 10 Home has no
+# Hyper-V), but it is isolated the same way that matters here: no access to Windows
+# files except the AWC Outputs folder, and no internet unless switched on.
+#
+# Preloaded so it can do useful work: documents, charts, spreadsheets and data, plus
+# the "levers" in /opt/awc/levers: clip video from almost any site (yt-dlp, ffmpeg),
+# record a stream or a web page, read a page in Firefox with mandatory ad-blocking,
+# and inspect an untrusted site. Finished files go in workspace/outputs, which is the
+# user's Documents\AWC Outputs folder.
+FROM python:3.12-slim-bookworm
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/awc/browsers \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      git curl ca-certificates jq nano unzip zip procps tini sqlite3 pandoc \
+      ffmpeg file libatomic1 \
+ && pip install --no-cache-dir \
+      fastapi==0.115.6 uvicorn==0.34.0 \
+      numpy pandas matplotlib openpyxl python-docx python-pptx reportlab markdown \
+      pillow requests beautifulsoup4 pyyaml tabulate chess \
+      "yt-dlp[default]==2026.12.6" deno==2.9.8 playwright==1.65.3 adblock==0.6.0 \
+ && python -m playwright install --with-deps firefox \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 1000 --shell /bin/bash agent \
+ && mkdir -p /home/agent/workspace/outputs && chown -R agent:agent /home/agent/workspace
+
+# Ad and tracker filter lists (the same lists uBlock Origin uses) and a known-malware
+# list for site inspection. Rebuilding the image (Update-AWC.ps1) refreshes them.
+ARG LISTS_DATE=unset
+RUN mkdir -p /opt/awc/filters && cd /opt/awc/filters \
+ && echo "$LISTS_DATE" > fetched.txt \
+ && curl -fsSL -o easylist.txt https://easylist.to/easylist/easylist.txt \
+ && curl -fsSL -o easyprivacy.txt https://easylist.to/easylist/easyprivacy.txt \
+ && curl -fsSL -o ublock-filters.txt https://ublockorigin.github.io/uAssets/filters/filters.txt \
+ && curl -fsSL -o urlhaus.txt https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-ag.txt \
+ && date -u +%Y-%m-%d >> fetched.txt
+
+COPY agent.py /opt/awc/agent.py
+COPY levers/ /opt/awc/levers/
+USER agent
+WORKDIR /home/agent
+ENV PIP_USER=1 PATH=/home/agent/.local/bin:$PATH MPLCONFIGDIR=/tmp/matplotlib HOME=/home/agent
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["sh", "-c", "mkdir -p /home/agent/workspace/outputs && exec python -m uvicorn --app-dir /opt/awc agent:app --host 0.0.0.0 --port 8000 --no-access-log"]

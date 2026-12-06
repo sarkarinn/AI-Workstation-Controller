@@ -22,11 +22,11 @@ function Invoke-FakeDocker {
     switch ($args[0]) {
         'info' { 'linux' }
         'ps' {
-            'open-webui'
-            if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'both-containers')) { 'searxng' }
+            'awc-chat-openwebui'
+            if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'both-containers')) { 'awc-websearch-searxng' }
         }
         'inspect' {
-            $port = if ($args[-1] -eq 'searxng') { 8181 } else { 3100 }
+            $port = if ($args[-1] -eq 'awc-websearch-searxng') { 8181 } else { 3100 }
             '{"8080/tcp":[{"HostPort":"' + $port + '"}]}'
         }
         default { throw "Unexpected Docker command: $($args[0])" }
@@ -52,7 +52,7 @@ function Invoke-TestLaunch([string]$ExpectedFile) {
 
 $dialog = Join-Path $folder 'dialog.txt'
 Invoke-TestLaunch $dialog
-if ((Get-Content -LiteralPath $dialog -Raw) -notmatch 'searxng container was not found' -or (Test-Path $config) -or (Test-Path $marker)) {
+if ((Get-Content -LiteralPath $dialog -Raw) -notmatch 'awc-websearch-searxng container was not found' -or (Test-Path $config) -or (Test-Path $marker)) {
     throw 'Missing dependency did not produce the expected message.'
 }
 [IO.File]::WriteAllText((Join-Path $folder 'both-containers'), '')

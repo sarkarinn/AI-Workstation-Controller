@@ -1,101 +1,99 @@
-# AI Workstation Controller
+# AI Workstation Controller (AWC)
 
-A lightweight **Windows system-tray controller** for a local AI workstation powered by **Ollama**, **Open WebUI**, and **SearXNG**.
+AWC is a Windows tray app that runs a private, local AI assistant on your own PC. It starts and watches the services, shows what the assistant is doing, and gives the assistant two Linux **VMs**: safe computers it can use for running code, making files, downloading video, recording, reading web pages and checking websites you do not trust. Everything runs locally, and nothing needs code or a command line once it is set up.
 
-> **Status: source beta candidate.** The Windows tray, service start and stop, and runtime logging have been checked on the development machine. The cause of intermittent tray exits is still under investigation.
+**About the word VM:** the VMs are locked-down Docker containers, not full virtual machines, because Windows 10 Home has no Hyper-V. They are isolated in the ways that matter here: they cannot see your files (except the AWC Outputs folder), cannot see each other, and have no internet unless it is switched on.
 
-## Features
+**Status (6 December 2026):** Functional on the development PC (Windows 10, GTX 1080 8 GB). A clean-PC install has not been tested yet; `Setup-AWC.ps1 -Verify` checks a PC or Windows account without changing anything.
 
-- Start and stop a configured native Windows Ollama server and two **existing** Docker containers (Open WebUI and SearXNG).
-- Monitor service health through local HTTP checks.
-- Show a Windows notification-area mascot reflecting service state and observed Ollama activity.
-- Display a compact, resizable charcoal-grey status window with service indicators, mascot, and controls.
-- Show approximate progress during start/stop operations.
-- Open Open WebUI in the default browser.
+## What you get
 
-The controller **does not install** Ollama or Docker Desktop, create Docker containers, or start Docker Desktop automatically.
+| Part | What it does | Where |
+|---|---|---|
+| Ollama | Runs the AI model (Qwen 3.5 9B) on your graphics card | Windows, port 11434 (this PC only) |
+| Open WebUI | The chat window | http://localhost:3000 |
+| SearXNG | Private web search for the assistant | http://localhost:8080 |
+| AWC tools | Give the assistant the VMs, the VM levers and long-term memory | Docker, port 8765 (this PC only) |
+| VMs | **VM (keeps files)** remembers its work. **Disposable VM** is wiped after use and is for untrusted work. Both have Python, ffmpeg, yt-dlp, pandoc and Firefox | Docker |
+| Mem0 | Long-term memory store and dashboard | http://localhost:3088 |
+| OpenHands | Coding agent, which can use the VMs and memory too | http://localhost:3001 |
 
-## Before you start
+## Set up
 
-You need Windows 10 or 11 and Windows PowerShell 5.1. The current beta manages an existing AI stack. Set up these components first:
+1. Install [Docker Desktop](https://docs.docker.com/desktop/) and [Ollama](https://ollama.com/download). Start Docker Desktop.
+2. Right-click **Setup-AWC.ps1** and choose **Run with PowerShell**. It checks Docker and Ollama, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts everything, wires the parts together and runs the health checks. It is safe to run again.
+3. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area.
+4. In Open WebUI, create your account. If setup asked you to, press **Repair** on the control panel's Wiring tab afterwards.
 
-1. Install [Ollama for Windows](https://docs.ollama.com/windows) and download a model you want to use.
-2. Install and start [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/).
-3. Create an [Open WebUI container](https://docs.openwebui.com/getting-started/quick-start/) using its Docker instructions for Ollama running on the Windows host. Name the container open-webui and publish container port 8080 to a fixed host port such as 3000.
-4. Create a [SearXNG container](https://docs.searxng.org/admin/installation-docker.html). Name the container searxng and publish container port 8080 to a fixed host port such as 8080.
+To check another PC or Windows account first, run `.\Setup-AWC.ps1 -Verify`. It changes nothing and lists what is missing.
 
-If your containers already use those names, the launcher detects their published host ports. This beta has been tested on one Windows workstation. A clean-machine install is still unverified.
+## What to say to it
 
-## Quick start
+Start a new chat in Open WebUI: the starter prompts under the message box show what the assistant can do. Plain requests work, for example:
 
-1. Download or clone this repository into a folder of your choice.
-2. With Docker Desktop running, double-click **Launch-AI-Workstation.vbs**. On first launch, the controller finds Ollama and checks the existing open-webui and searxng containers. If Ollama is installed in a custom location, browse to ollama.exe when prompted.
-3. Open **Status** from the robot icon in the Windows notification area and select **Start**.
+- "Download the sound from this video as an MP3: *link*" (any site, not only YouTube; a start and end time gives a clip)
+- "I don't trust this website. Check it for me: *link*"
+- "Record 60 minutes of this live stream: *link*"
+- "Read this page and summarise it: *link*"
+- "Use the VM to make a Word document / a chart / a spreadsheet about ..."
+- "Remember that ...", "What do you remember about my projects?"
+- "Search the web for ..."
 
-The controller saves the detected settings automatically. It uses the published host port for 8080/tcp on each container and the default Ollama model folder unless OLLAMA_MODELS is set. For custom container names or other advanced settings, use the configuration template. An existing config.json takes precedence.
+Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, Screenshots, Site reports). They are checked first: a video must really be a video, and programs or scripts are never handed over. Windows also treats them as downloaded from the internet.
 
-Use **Exit controller** to close the tray while leaving the services running. Use **Stop** to stop the configured services. Keep your local config.json private.
+## The control panel
 
-If Open WebUI cannot reach Ollama, check the host-to-container connection in the Open WebUI setup guide. Changing Ollama's bind address from loopback to all interfaces can expose its API to other devices, depending on your firewall and network configuration.
+Right-click the robot and choose **Open control panel**.
 
-The launcher uses a PowerShell execution-policy bypass for that process only. If startup fails, see the troubleshooting section below for a visible PowerShell launch.
+- **Wiring.** Each plug connects two parts: Open WebUI to the VMs, to memory and to web search; OpenHands to the VMs and to memory. A plug shows **Connected** (green) when it works and **Repair** (amber) when it does not. **Unplug** switches a connection off cleanly, removing the tools, the instructions and the starter prompts; **Plug in** puts them back. **What the assistant is told** lets you edit, in plain words, how the assistant should use that part. A tick box decides whether tasks may switch the disposable VM's internet on for themselves.
+- **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card.
+- **Health.** Checks every part in order (Docker, Ollama, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
 
+## Daily use
 
-## Project files
+Right-click the robot icon:
+
+- **Open WebUI**, **Start** and **Stop** the workstation, **Show status**, **Open control panel**.
+- **VM (keeps files)** and **Disposable VM**: both are off until you choose **Turn on**, or until a task needs the disposable one, so they use nothing when idle. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
+- **Open AWC Outputs folder**, **Check for updates**, **Open Memory Dashboard**.
+
+The robot shows what the assistant is doing: thinking, typing, using a VM, using memory, or switching internet on for a task. It warns you when the assistant needed a VM that is off, and when a request was too long and got cut (the main cause of made-up answers).
+
+## Safety
+
+- The VMs run as an unprivileged user with no extra permissions, limited CPU and memory, and no network except the tool server. The disposable one also has a read-only system and keeps everything in memory.
+- Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **disposable** VM's internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The VM that keeps files never gets internet unless you switch it on.
+- The browser in the VMs is Firefox with ads and trackers always blocked (EasyList, EasyPrivacy and uBlock filter lists), and with downloads, notifications, location and WebRTC switched off.
+- All web pages and APIs listen on this PC only (127.0.0.1). Keep `config.json` and `stack\secrets` private.
+
+## Files
 
 | File | Purpose |
 |---|---|
-| `AI-Workstation-Tray.ps1` | Tray application, status window, controls and mascot |
-| `Workstation-Service.ps1` | Service start/stop operations |
-| `Workstation-Monitor.ps1` | Health checks and Ollama activity observation |
-| `Launch-AI-Workstation.vbs` | Script-relative, hidden-console launcher |
-| `config.example.json` | Optional configuration template for advanced settings; copy to `config.json` |
-| `icons/` | Twenty mascot `.ico` states |
-| `Workstation-Activity.example.json` | Example of the activity JSON contract |
-| `DEVELOPMENT.md` | Architecture and engineering notes |
-| `CHANGELOG.md` | Milestones, test evidence and known issues |
-
-The controller creates runtime/ beside the launcher for status and activity snapshots, service and tray logs, and Ollama output. Keep generated files and your local config.json private.
-
-## How the mascot works
-
-The monitor periodically checks the three service endpoints. Separately, it reads newly written Ollama diagnostic-log lines and publishes a short-lived activity signal:
-
-| Observed Ollama log marker | Mascot activity |
-|---|---|
-| `llama-server completion request` | Thinking |
-| `n_gen =` | Typing |
-| `stop processing` | Clear transient activity |
-
-These are **heuristic activity labels**, not access to a model's internal reasoning. A stale or cleared activity signal allows normal service-status icons to take precedence.
-
-The ICO assets include embedded PNG images at several sizes. The larger status-window mascot extracts the embedded PNG rather than relying on a Windows ICO-to-bitmap conversion that rendered incorrectly during development.
+| `Setup-AWC.ps1` | Setup and repair; `-Verify` checks without changing anything |
+| `Launch-AI-Workstation.vbs` | Starts the tray (first run creates `config.json`) |
+| `AI-Workstation-Tray.ps1` | Tray icon, status window and menus |
+| `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, health |
+| `Workstation-Service.ps1` | Starts and stops Ollama and the Docker stack |
+| `Workstation-Monitor.ps1` | Health, activity, context warnings, internet for tasks, and marking new outputs |
+| `Set-AWCVM.ps1` | VM power, internet, reset and file copy |
+| `Set-AWCWiring.ps1`, `wiring.json` | The wiring board and its settings |
+| `Test-AWCHealth.ps1` | Health checks and fixes |
+| `Update-AWC.ps1` | Checks for and installs updates, with backup and rollback |
+| `stack/compose.yaml` | The Docker services |
+| `stack/tools`, `stack/vm`, `stack/wiring` | Tool server, VM image and levers, wiring helpers |
+| `docs/DEVELOPMENT.md` | How it fits together, for whoever maintains it |
+| `docs/HISTORY-2026-12.md` | What was decided and built in December 2026, and why |
+| `docs/archive/` | The November 2026 development history |
 
 ## Troubleshooting
 
-- **No tray icon:** Check the notification-area overflow menu; verify `config.json` exists and contains valid paths/ports. From the project folder, run `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ".\AI-Workstation-Tray.ps1"` in PowerShell to see startup errors.
-- **Service fails to start:** Confirm Docker Desktop is running, the named containers exist, the configured Ollama executable exists, and the ports are available.
-- **Mascot doesn't animate during inference:** Activity depends on the diagnostic output generated by the particular Ollama build and launch mode; it is not guaranteed for every model or logging configuration.
-- **PowerShell shows `>>`:** Press `Ctrl+C` to cancel an incomplete pasted command, then paste a complete command.
-- **Controller exits unexpectedly:** This has occurred during development. A `System.Management.Automation.PipelineStoppedException` was captured in a Windows Forms timer callback. The root cause has **not** been established. Launching in a separate PowerShell process appeared to work in a short follow-up test, but that is **not** a confirmed fix.
-- **Multiple monitors:** Orphaned `Workstation-Monitor.ps1` processes accumulated across older development versions. Ten were targeted for cleanup during investigation. Single-instance enforcement and abnormal-exit cleanup remain future work.
+Open the control panel's **Health** tab first: it says what is wrong and how to fix it. From PowerShell: `.\Test-AWCHealth.ps1` (add `-Full` for the end-to-end test).
 
-Do not indiscriminately terminate PowerShell processes; inspect their full command lines first.
-
-## Development status and known limitations
-
-**User-tested:** tray Thinking/Typing/Ready changes during actual Open WebUI requests; the grey status window; the corrected mascot rendering; window resizing.
-
-**Still to verify or improve:** long-running stability; timer/pipeline exception handling and diagnostics; monitor ownership and duplicate prevention; full start/stop regression on the latest UI build; clean-machine setup; accessibility and resize edge cases.
-
-This repository is a **source distribution**. It is not currently a compiled `.exe` or a tested one-click installer. Version labels used during development include `v0.8.0-dev` and a `v0.8.1`-style UI iteration; a public release tag should only be assigned when the corresponding code and tests have been checked.
-
-## Contributing and issues
-
-Bug reports should include Windows and PowerShell versions, relevant steps to reproduce, and **redacted** diagnostic output. Do not post private paths, tokens, model prompts or personal data in issues.
-
-See [DEVELOPMENT.md](DEVELOPMENT.md) for implementation details and [CHANGELOG.md](CHANGELOG.md) for the development record.
+- **No robot icon:** check the notification-area overflow. Run `powershell -NoProfile -STA -File .\AI-Workstation-Tray.ps1` to see errors.
+- **The assistant says it has no VM or tools:** check the Wiring tab; press **Repair** if a plug is amber. Start a new chat afterwards.
+- **Answers look invented:** check the status window for the "prompt was cut" warning, and keep requests and files shorter.
 
 ## Licence
 
-The AI Workstation Controller source code, documentation, mascot artwork and icons are licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only).
+GPL-3.0-only. See [LICENSE](LICENSE).

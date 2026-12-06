@@ -1,0 +1,77 @@
+# AWC history and decisions, December 2026
+
+This is the record of what was decided and built, and why, so the work can be picked up without asking Michael again. November is in `docs/archive/`. How the parts fit together today is in `DEVELOPMENT.md`.
+
+## What Michael wants (his words, condensed)
+
+- One accessible, reproducible front door to a local AI assistant on his Windows PC, which works without AI as well.
+- Docker is accepted as the base (6 December). Windows 10 Home has no Hyper-V or Windows Sandbox, and he will not move to Windows 11 for now.
+- **The VM is "a tool, using a tool, using many more tools".** Given a link, it should download or clip video from any site, extract or convert audio, and record something for an hour (OBS-like). It should browse with a preconfigured browser that has a mandatory ad-blocker and accessibility features. When he doesn't trust a site, it should open it in the disposable VM and report what it found. Results come back to him safely and quickly.
+- **A wiring board.** Knobs that plug modules into each other and tell the model how to use them. Each plug can be connected or disconnected, and a disconnect reverses it cleanly. Each plug's "how to use it" instruction is editable. A fresh-install user should be able to tell from it what to say to make the assistant use the VM.
+- **A live view.** What the assistant is doing right now, plus end-to-end health checks that list steps to fix anything broken. He rejected "Fast/Balanced/Gaming" labels.
+- Only `qwen3.5:9b` is feasible on his GTX 1080 (8 GB). Do not suggest other chat models.
+- Later: playing a game with the assistant (chess first; Warcraft 2 is a dream, not a plan).
+
+## 6 December 2026, in order
+
+1. **Hallucinations and sudden stops diagnosed.** Ollama silently truncated prompts at its 4K default context, and output was capped at 512 tokens. The fix was a 32K context, flash attention and a q8_0 KV cache. OpenHands now uses num_ctx 32768, num_predict 4096, thinking off and a 600 s timeout. Measured result on the same six-file task: before, it truncated and invented a file. After, it read 6/6 files and got 16/18 citations exact, twice.
+2. **Stack moved into Compose** (`stack/compose.yaml`, project `awc`). Open WebUI, SearXNG and the AWC tool server are bound to 127.0.0.1, with images pinned by digest in `stack/.env`. Secrets live in `stack/secrets` and are Git-ignored. `Setup-AWC.ps1` makes the setup repeatable.
+3. **QEMU AI-Lab VM archived.** It was slow (a Python loop took 4.55 s, against 0.17 s in a container) and needed nested virtualisation. It was replaced by two Docker containers, presented as VMs: one that keeps files, and one disposable one with a read-only system and memory-only storage. The old repository folder `E:\Git\GitHub\AI-Lab` still has to be moved to `E:\Git\GitHub\Archive` by Michael, because Claude cannot write there.
+4. **Isolation verified.** Each VM has no internet unless switched on, no host access, no capabilities, runs as uid 1000, and cannot reach the other VM. The internet switch connects or disconnects Docker's `bridge` network, and it was checked from inside each VM.
+5. **Updates.** `Update-AWC.ps1` and a tray **Check for updates** item back up `webui.db`, pull images, compare digests, rewrite `.env` (keeping `.env.previous`), wait for health and roll back on failure. Michael ran the update and it worked. Ollama is a zip install, so it is only reported.
+6. **Models.** Everything except `qwen3.5:9b` and `all-minilm:22m` (Mem0 embeddings, 384 dims) was removed, which freed 32.8 GB. OpenHands has one profile, `awc-local-qwen-coding`, with the old ones archived in its volume. Speed test: putting all 33 layers on the GPU (num_gpu 99) is about 30% faster than Ollama's default of 30/33, but it leaves about 0.3 GB of VRAM. That setting was not applied.
+7. **VMs off by default.** They are in the Compose profile `sandbox` with restart "no", and are switched on from the tray. The robot warns only when the assistant calls a VM that is off (`runtime/signals/sandbox-needed.json`), and the warning clears once that VM is ready. Tray items are greyed out while a VM is off. The disposable VM wipes itself in place (`/fresh` kills its processes and empties home, workspace and /tmp).
+8. **Clear names.** The containers are `awc-chat-openwebui`, `awc-websearch-searxng`, `awc-tool-server`, `awc-sandbox-keep`, `awc-sandbox-disposable`, `awc-memory-mem0`/`-dashboard`/`-database` (Compose project `awc-memory`, via `stack/memory/mem0.override.yaml`) and `awc-coding-openhands`. Compose service names equal the container names, because Docker Desktop shows service names. Docker was cleaned up (6.7 GB removed) and its WSL VM was capped at 8 GB in `%USERPROFILE%\.wslconfig`.
+9. **Useful VMs.** The image gained pandas, matplotlib, python-docx, openpyxl, python-pptx, reportlab, pandoc, chess and more. Files saved to `outputs/` appear in `Documents\AWC Outputs`, the only Windows folder a VM can see. The robot shows the command being run ("Using a sandbox"), and the tray has **Show sandbox activity** and **Open AWC Outputs folder**.
+10. **Qwen said it had no sandbox** in Open WebUI. The cause was that the AWC tools were not enabled for the model. The fix was to set the model's `meta.toolIds` to `["server:awc-tools"]`, add a system prompt that explains the VMs, and switch to native function calling. A scripted test showed Qwen writing, running and fixing a multi-step job by itself (139 s). One caution: its chat summary once contradicted the report it had just written, so trust the files.
+11. **Michael's next list** (evening): docs, the rename from "sandbox" to "VM", the wiring board, live activity, health checks with fix steps, connecting OpenHands to the VMs and Mem0, a Git commit, a check-only setup mode, and the VM tool levers (clip video, record, browse, inspect site).
+
+Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`). Everything below uses the new ones.
+
+12. **Renamed "sandbox" to "VM" everywhere.**
+    - Tools: `run_in_vm` and the rest.
+    - Containers `awc-vm-keep` and `awc-vm-disposable`, Compose profile `vm`, networks `awc-vm-net` and `awc-vm-temp-net`, and volume `awc-vm-home` (files copied over).
+    - Image `awc-vm:1.0`, folder `stack/vm`, script `Set-AWCVM.ps1`, secret `vm-token`, and signal `vm-needed.json`.
+    - The tray and robot text.
+
+    The old containers, image and networks were removed and 3.7 GB of build cache was pruned. The old volume `awc-sandbox-home` is kept as a backup. Honest note: these are locked-down containers, not virtual machines.
+13. **VM levers.**
+    - The image gained ffmpeg, yt-dlp (with deno for YouTube), Playwright Firefox and the `adblock` engine (adblock-rust) with EasyList, EasyPrivacy, uBlock filters and URLhaus. It is now about 2.7 GB.
+    - New tools:
+      - `clip_video`: any site, a section or the audio only. It falls back to finding the video on the page.
+      - `start_recording`, `recording_status` and `stop_recording`: a stream, or a page as video, for up to an hour.
+      - `read_web_page`.
+      - `inspect_website`: a risk report and screenshot in `Site reports`.
+    - Results are checked before handover (real media, no programs, scripts or archives, sha256), then moved from a hidden staging folder and marked as downloaded from the internet.
+    - Tested: 15 s of 1080p with sound in 29 s, an MP3 in 14 s, a BBC page read with 16 items blocked, and reports for dailymail.co.uk and neverssl.com.
+    - Recording a page has no sound, because Playwright video carries none.
+14. **Internet only for the task.** Levers ask for an internet lease. The monitor starts the disposable VM, switches its internet on, and switches it off when the last lease ends. It stops a VM it started after 10 idle minutes. This can be switched off on the wiring board. The VM that keeps files never gets internet this way.
+15. **Tool server v2.0.0.** One registry serves both OpenAPI (for Open WebUI, one document per plug) and MCP (for OpenHands). Every call writes a colour-coded activity event. Port 8765 is on this PC only. OpenHands stores MCP headers encrypted, so its URL carries a separate `mcp-key` in the path.
+16. **Wiring board.**
+    - `wiring.json` holds five plugs: Open WebUI to VMs, memory and search, and OpenHands to VMs and memory. Each plug has editable "what the assistant is told" text and, for Open WebUI, starter prompts.
+    - `Set-AWCWiring.ps1` applies the plugs to both apps:
+      - Open WebUI through `webui.db`, with a backup first.
+      - OpenHands through its settings volume, with a backup, restarting only when something changed.
+    - Disconnect reverses Connect exactly. This was verified on the memory plug.
+    - OpenHands was restarted once while the wiring was first applied.
+17. **Control panel** (`AWC-ControlPanel.ps1`, opened from the tray): Wiring, Live activity (colour-coded, merged with the monitor's own events), and Health (checks, plain-words fixes and a Fix it button). The robot's headline follows the latest event: using a VM, using memory, or internet for a task.
+18. **Health checks** (`Test-AWCHealth.ps1`) cover everything from Docker to each plug, with `-Full` for a model turn that must call a tool. Thinking must stay on for this: with thinking off, Qwen 3.5 sometimes skips the tool. Finding: SearXNG was returning nothing because DuckDuckGo started serving CAPTCHAs. The `fix-search` repair adds more engines, and searches now return 50+ results.
+19. **Check-only setup.** `Setup-AWC.ps1 -Verify` changes nothing. It runs clean on Michael's account. He runs it himself as "Agentic Developer". Claude does not sign in as another user.
+20. **Qwen 4 (6 December).** The only release so far is Qwen4-35B-A3B. Even its smallest build (Unsloth 1-bit) is 21 GB, and Ollama's build is 36 GB, so none fits 8 GB of VRAM. Michael chose to wait for a smaller Qwen 4 and not to try a 2-bit split across the card and RAM.
+
+## Standing rules
+
+- Never run hidden heavy background work on Michael's PC. MLAT training is started and stopped only by him.
+- Never sign in as another Windows user with a password. For the fresh-install test, Michael runs `Setup-AWC.ps1 -Verify` himself as "Agentic Developer".
+- Do not commit without Michael's explicit approval in the thread. Do not put model names in repository files or commits.
+- Back up live data before changing it (see `backups\` and the `*.before-*.db` copies in the Open WebUI volume).
+- Do not create Open WebUI login tokens from its secret. Change settings through its database, with a backup first.
+
+## Still open
+
+- The tray `PipelineStoppedException`, seen once in November and not reproduced since.
+- Michael has not yet confirmed that tools work in a real Open WebUI chat.
+- OpenHands reaches the MCP tools but has not used them in a real task yet.
+- Watch for a smaller Qwen 4 that fits 8 GB, then test it through the wiring board alongside Qwen 3.5 9B.
+- Michael wants many more levers in the same style; the four built are a start.
+- The clean-PC install is untested. Docker and Ollama are shared by every Windows user, so a second account can verify but cannot do a separate full install.

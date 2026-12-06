@@ -90,8 +90,124 @@ function Publish-Activity([string]$State) {
     })
 }
 
+# Live activity feed (control panel): one JSON object per line, host-side events only.
+# The tool server writes its own feed in runtime\signals\activity.log.
+function Add-FeedEvent([string]$Module, [string]$Action, [string]$Detail, [string]$Level) {
+    try {
+        $entry = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); source = 'AWC'; module = $Module
+            label = $Module; action = $Action; detail = $Detail; level = $Level }
+        [System.IO.File]::AppendAllText($feedPath, ($entry | ConvertTo-Json -Compress) + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+# ---------- Internet lent to the disposable VM for one task ----------
+# The tool server cannot touch Docker, so it writes a request (a "lease") to
+# runtime\signals\leases. The monitor answers it: it starts the disposable VM and
+# switches its internet on if the wiring board allows it, then switches internet off
+# when the last lease ends. If the user had switched internet on themselves, it is left on.
+function Get-DisposableVMState {
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $json = & docker inspect awc-vm-disposable 2>$null } finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0 -or -not $json) { return @{ Exists = $false; Running = $false; Internet = $false } }
+    $info = ($json | Out-String | ConvertFrom-Json)[0]
+    return @{ Exists = $true; Running = [bool]$info.State.Running
+        Internet = [bool]($info.NetworkSettings.Networks.PSObject.Properties.Name -contains 'bridge') }
+}
+function Invoke-VMControl([string]$Action) {
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $vmScript -Action $Action -VM Disposable *> $null } finally { $ErrorActionPreference = $previous }
+    return $LASTEXITCODE -eq 0
+}
+function Update-VMBroker([datetime]$Now) {
+    if (-not [System.IO.Directory]::Exists($leaseDir)) { return }
+    $active = @()
+    $pending = @()
+    foreach ($file in [System.IO.Directory]::GetFiles($leaseDir, '*.json')) {
+        try { $lease = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { continue }
+        $granted = [System.IO.Path]::ChangeExtension($file, '.granted')
+        $until = [DateTimeOffset]::FromUnixTimeSeconds([long][double]$lease.until).LocalDateTime
+        if ($until -lt $Now) {
+            Remove-Item -LiteralPath $file, $granted -ErrorAction SilentlyContinue
+            continue
+        }
+        $active += $lease
+        if (-not [System.IO.File]::Exists($granted)) { $pending += @{ Lease = $lease; Granted = $granted } }
+    }
+    if ($pending.Count) {
+        $allowed = $true
+        try { $allowed = [bool]((Get-Content -LiteralPath $wiringPath -Raw -Encoding UTF8 | ConvertFrom-Json).allow_internet_for_tasks) } catch { }
+        $answer = @{ ok = $true; message = '' }
+        if (-not $allowed) {
+            $answer = @{ ok = $false; message = 'Internet for VM tasks is switched off in the AWC control panel (Wiring tab). Ask the user to switch it on there, or to switch the disposable VM''s internet on from the tray.' }
+        } else {
+            $state = Get-DisposableVMState
+            if (-not $state.Running) {
+                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-disposable' 'switched on for a task' $pending[0].Lease.reason 'info' }
+                $state = Get-DisposableVMState
+            }
+            if ($state.Running -and -not $state.Internet) {
+                if (Invoke-VMControl 'InternetOn') { $script:brokerOwnsInternet = $true; Add-FeedEvent 'internet' 'internet on for a task' $pending[0].Lease.reason 'working' }
+                $state = Get-DisposableVMState
+            }
+            if (-not ($state.Running -and $state.Internet)) {
+                $answer = @{ ok = $false; message = 'The disposable VM could not be started with internet. Check that Docker Desktop is running, or open the AWC control panel and run the health checks.' }
+            }
+        }
+        foreach ($p in $pending) { try { Write-JsonSnapshot $p.Granted $answer } catch { } }
+    }
+    if ($active.Count -gt 0) { $script:lastLeaseEnd = $Now; return }
+    if ($script:brokerOwnsInternet) {
+        if (Invoke-VMControl 'InternetOff') { Add-FeedEvent 'internet' 'internet off' 'No task needs it now.' 'info' }
+        $script:brokerOwnsInternet = $false
+    }
+    # A VM started only for tasks is switched off again after ten quiet minutes.
+    if ($script:brokerStartedVM -and ($Now - $script:lastLeaseEnd).TotalMinutes -ge 10) {
+        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-disposable' 'switched off' 'Not used for ten minutes.' 'info' }
+        $script:brokerStartedVM = $false
+    }
+}
+
+# ---------- Files the VMs hand over ----------
+# Everything a VM puts in AWC Outputs is marked as downloaded from the internet, so
+# Windows (SmartScreen, Office Protected View) treats it with the same care. The
+# staging folder for files still being checked is hidden.
+function Protect-Outputs([datetime]$Now) {
+    if (-not [System.IO.Directory]::Exists($outputsDir)) { return }
+    $since = $script:lastOutputsScan.AddSeconds(-10)
+    $script:lastOutputsScan = $Now
+    $incoming = Join-Path $outputsDir '.incoming'
+    if ([System.IO.Directory]::Exists($incoming)) {
+        $dir = New-Object System.IO.DirectoryInfo($incoming)
+        if (-not ($dir.Attributes -band [System.IO.FileAttributes]::Hidden)) { $dir.Attributes = $dir.Attributes -bor [System.IO.FileAttributes]::Hidden }
+    }
+    foreach ($file in [System.IO.Directory]::EnumerateFiles($outputsDir, '*', [System.IO.SearchOption]::AllDirectories)) {
+        if ($file.StartsWith($incoming)) { continue }
+        try {
+            if ([System.IO.File]::GetLastWriteTime($file) -lt $since) { continue }
+            $marked = Get-Item -LiteralPath $file -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue
+            if (-not $marked) {
+                Set-Content -LiteralPath $file -Stream 'Zone.Identifier' -Value "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=AWC VM" -ErrorAction Stop
+                Add-FeedEvent 'outputs' 'new file' $file.Substring($outputsDir.Length + 1) 'done'
+            }
+        } catch { }
+    }
+}
+
 function Process-OllamaLine([string]$Line) {
+    if ($Line -match 'truncating input') {
+        # Ollama cut a prompt to fit the context window: answers may be based on missing text.
+        $limit = if ($Line -match 'limit=(\d+)') { [int]$Matches[1] } else { 0 }
+        $prompt = if ($Line -match 'prompt=(\d+)') { [int]$Matches[1] } else { 0 }
+        try {
+            Write-JsonSnapshot $warningPath ([ordered]@{
+                kind = 'truncation'; limit = $limit; prompt = $prompt; at = (Get-Date).ToString('o')
+            })
+        } catch { }
+        Add-FeedEvent 'model' 'prompt cut short' "$prompt tokens into a $limit-token context" 'warning'
+        return
+    }
     if ($Line -match 'llama-server completion request') {
+        if (-not $script:inferenceActive) { Add-FeedEvent 'model' 'thinking' 'The model started on a request.' 'working' }
         $script:inferenceActive = $true
         $script:inferenceState = 'Thinking'
         $script:lastInferenceEvent = Get-Date
@@ -102,6 +218,7 @@ function Process-OllamaLine([string]$Line) {
         $script:lastInferenceEvent = Get-Date
         Publish-Activity 'Typing'
     } elseif ($Line -match 'stop processing') {
+        if ($script:inferenceActive) { Add-FeedEvent 'model' 'finished' 'The model finished its answer.' 'done' }
         $script:inferenceActive = $false
         $script:inferenceState = ''
         $script:lastInferenceEvent = Get-Date
@@ -166,6 +283,17 @@ catch { Write-MonitorError -ErrorRecord $_; Write-Error $_.Exception.Message; ex
 $statusPath = Join-Path $runtimeDir 'Workstation-Status.json'
 $activityPath = Join-Path $runtimeDir 'Workstation-Activity.json'
 $diagnosticPath = Join-Path $runtimeDir 'Ollama-stderr.log'
+$warningPath = Join-Path $runtimeDir 'Workstation-Warning.json'
+$feedPath = Join-Path $runtimeDir 'host-activity.log'
+$leaseDir = Join-Path $runtimeDir 'signals\leases'
+$wiringPath = Join-Path $PSScriptRoot 'wiring.json'
+$vmScript = Join-Path $PSScriptRoot 'Set-AWCVM.ps1'
+$outputsDir = if ($env:AWC_OUTPUTS) { $env:AWC_OUTPUTS } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AWC Outputs' }
+$script:brokerOwnsInternet = $false
+$script:brokerStartedVM = $false
+$script:lastLeaseEnd = Get-Date
+$script:lastOutputsScan = Get-Date
+$nextOutputsScan = Get-Date
 $healthInterval = [Math]::Max(1, [Math]::Min(60, [int]$settings.monitor.interval_seconds))
 $ollamaUrl = 'http://127.0.0.1:' + [int]$settings.ollama.port + '/api/tags'
 $webuiUrl = 'http://127.0.0.1:' + [int]$settings.interface.webui_port + '/api/config'
@@ -203,6 +331,11 @@ try {
         if (-not (Test-OwnerAlive)) { break }
         $now = Get-Date
         Read-OllamaLog
+        try { Update-VMBroker $now } catch { Write-MonitorError -ErrorRecord $_ }
+        if ($now -ge $nextOutputsScan) {
+            $nextOutputsScan = $now.AddSeconds(5)
+            try { Protect-Outputs $now } catch { Write-MonitorError -ErrorRecord $_ }
+        }
 
         if ($script:inferenceActive) {
             # A bounded safety timeout prevents a permanently stuck activity icon.

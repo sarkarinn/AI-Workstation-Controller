@@ -19,3 +19,6 @@ Thumbs.db
 Desktop.ini
 backups/
 runtime/
+
+stack/secrets/
+/docs/archive/SESSION-HANDOVER-2026-11.md
