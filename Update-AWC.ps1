@@ -151,15 +151,15 @@ if ($changes.Count -and (Ask 'Install the new versions now? Chats and settings a
 }
 
 # 4. VMs and tool server: rebuild on the latest Python base image, with fresh tools and filter lists
-if (Ask 'Refresh the VM and tool images too (newer yt-dlp, Firefox and ad-block lists)? The VMs are switched off; files in the one that keeps files are kept.') {
+if (Ask 'Refresh the VM and tool images too (newer yt-dlp, Firefox and ad-block lists)? The VMs are switched off; files in the Persistent VM are kept.') {
     Say 'Rebuilding the VM and tool images (about 5 minutes)...'
     # A new date makes Docker fetch the ad-block and malware lists again.
     $env:AWC_LISTS_DATE = Get-Date -Format 'yyyy-MM-dd'
-    Invoke-Docker compose -f $composeFile --profile vm build --pull awc-vm-keep awc-tool-server | Out-Null
+    Invoke-Docker compose -f $composeFile --profile vm build --pull awc-vm-persistent awc-tool-server | Out-Null
     # The VMs stay off; they pick up the new image the next time they are switched on.
-    Invoke-Docker compose -f $composeFile --profile vm rm -s -f awc-vm-keep awc-vm-disposable | Out-Null
+    Invoke-Docker compose -f $composeFile --profile vm rm -s -f awc-vm-persistent awc-vm-nonpersistent | Out-Null
     Invoke-Docker compose -f $composeFile up -d awc-tool-server | Out-Null
-    Say 'VM and tool images refreshed. Files in the VM that keeps files are kept.' 'Green'
+    Say 'VM and tool images refreshed. Files in the Persistent VM are kept.' 'Green'
     Write-Log 'VM and tool images rebuilt.'
 }
 Say ''

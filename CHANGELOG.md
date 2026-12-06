@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-06 (late evening)
+
+- The VMs are now the **Persistent VM** and the **Non-Persistent VM** everywhere (containers `awc-vm-persistent` and `awc-vm-nonpersistent`, the tool value `vm='non-persistent'`, the tool `start_fresh_non_persistent_vm`, `Set-AWCVM.ps1 -VM Non-Persistent`). They were called "keeps files" and "disposable" before this.
+- "VM levers" are now "VM functions" (folder `stack/vm/functions`), an expanding list.
+- Control panel: fixed the crash when opening "What the assistant is told". A plug no longer asks for repair just because the tool server is restarting (search never needed it). The wiring check takes about 2.5 s instead of 6 s, because the tool server no longer waits for the name of a switched-off VM.
+
 ## 2026-12-06 (evening)
 
 - Renamed "sandbox" to "VM" throughout: tools, tray, robot, containers (`awc-vm-keep`, `awc-vm-disposable`), Compose profile `vm`, `Set-AWCVM.ps1` and `stack/vm`.

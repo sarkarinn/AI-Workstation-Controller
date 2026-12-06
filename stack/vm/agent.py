@@ -103,17 +103,17 @@ def listing(path: str = "."):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "disposable": DISPOSABLE}
+    return {"ok": True, "non_persistent": NON_PERSISTENT}
 
 
-DISPOSABLE = os.environ.get("AWC_DISPOSABLE") == "1"
+NON_PERSISTENT = os.environ.get("AWC_NONPERSISTENT") == "1"
 
 
 @app.post("/fresh", dependencies=[Depends(check_token)])
 def fresh():
-    """Disposable VM only: stop everything the assistant started and erase its memory-backed storage."""
-    if not DISPOSABLE:
-        raise HTTPException(status_code=400, detail="Only the disposable VM can be wiped this way.")
+    """Non-Persistent VM only: stop everything the assistant started and erase its memory-backed storage."""
+    if not NON_PERSISTENT:
+        raise HTTPException(status_code=400, detail="Only the Non-Persistent VM can be wiped this way.")
     me = os.getpid()
     for entry in Path("/proc").iterdir():
         if entry.name.isdigit() and int(entry.name) not in (1, me):

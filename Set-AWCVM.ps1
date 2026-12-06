@@ -1,18 +1,18 @@
 # AWC VM controls - Windows PowerShell 5.1
 # Power, internet on/off, reset to a clean state, or copy a VM workspace to Windows.
-# -VM Persistent (keeps files, awc-vm-keep) or Disposable (memory only, awc-vm-disposable).
+# -VM Persistent (keeps its files, awc-vm-persistent) or Non-Persistent (memory only, wiped, awc-vm-nonpersistent).
 # The VMs are locked-down Docker containers (Windows 10 Home has no Hyper-V). They are off
 # until switched on, so they use nothing when not needed.
 param(
     [Parameter(Mandatory=$true)]
     [ValidateSet('On','Off','InternetOn','InternetOff','Reset','CopyFiles','Status')]
     [string]$Action,
-    [ValidateSet('Persistent','Disposable')]
+    [ValidateSet('Persistent','Non-Persistent')]
     [string]$VM = 'Persistent',
     [string]$Destination
 )
 $ErrorActionPreference = 'Stop'
-$container = if ($VM -eq 'Disposable') { 'awc-vm-disposable' } else { 'awc-vm-keep' }
+$container = if ($VM -eq 'Non-Persistent') { 'awc-vm-nonpersistent' } else { 'awc-vm-persistent' }
 $service = $container
 $composeFile = Join-Path $PSScriptRoot 'stack\compose.yaml'
 $runtimeDir = Join-Path $PSScriptRoot 'runtime'
@@ -64,15 +64,15 @@ try {
             Write-Output 'internet=off'
         }
         'Reset' {
-            if ($VM -eq 'Disposable') {
+            if ($VM -eq 'Non-Persistent') {
                 # Its storage lives in memory, so a restart erases it.
                 if (Test-Internet) { Invoke-DockerChecked network disconnect bridge $container | Out-Null }
                 Invoke-DockerChecked restart $container | Out-Null
             } else {
                 # Remove the container and its home volume, then create both again empty.
-                Invoke-DockerChecked compose -f $composeFile --profile vm rm -s -f awc-vm-keep | Out-Null
+                Invoke-DockerChecked compose -f $composeFile --profile vm rm -s -f awc-vm-persistent | Out-Null
                 Invoke-DockerChecked volume rm awc-vm-home | Out-Null
-                Invoke-DockerChecked compose -f $composeFile --profile vm up -d --no-deps awc-vm-keep | Out-Null
+                Invoke-DockerChecked compose -f $composeFile --profile vm up -d --no-deps awc-vm-persistent | Out-Null
             }
             Write-Log 'reset to a clean state (internet off).'
             Write-Output 'reset=done'

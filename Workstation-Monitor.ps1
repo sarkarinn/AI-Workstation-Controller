@@ -100,14 +100,14 @@ function Add-FeedEvent([string]$Module, [string]$Action, [string]$Detail, [strin
     } catch { }
 }
 
-# ---------- Internet lent to the disposable VM for one task ----------
+# ---------- Internet lent to the Non-Persistent VM for one task ----------
 # The tool server cannot touch Docker, so it writes a request (a "lease") to
-# runtime\signals\leases. The monitor answers it: it starts the disposable VM and
+# runtime\signals\leases. The monitor answers it: it starts the Non-Persistent VM and
 # switches its internet on if the wiring board allows it, then switches internet off
 # when the last lease ends. If the user had switched internet on themselves, it is left on.
-function Get-DisposableVMState {
+function Get-NonPersistentVMState {
     $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $json = & docker inspect awc-vm-disposable 2>$null } finally { $ErrorActionPreference = $previous }
+    try { $json = & docker inspect awc-vm-nonpersistent 2>$null } finally { $ErrorActionPreference = $previous }
     if ($LASTEXITCODE -ne 0 -or -not $json) { return @{ Exists = $false; Running = $false; Internet = $false } }
     $info = ($json | Out-String | ConvertFrom-Json)[0]
     return @{ Exists = $true; Running = [bool]$info.State.Running
@@ -115,7 +115,7 @@ function Get-DisposableVMState {
 }
 function Invoke-VMControl([string]$Action) {
     $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $vmScript -Action $Action -VM Disposable *> $null } finally { $ErrorActionPreference = $previous }
+    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $vmScript -Action $Action -VM Non-Persistent *> $null } finally { $ErrorActionPreference = $previous }
     return $LASTEXITCODE -eq 0
 }
 function Update-VMBroker([datetime]$Now) {
@@ -138,19 +138,19 @@ function Update-VMBroker([datetime]$Now) {
         try { $allowed = [bool]((Get-Content -LiteralPath $wiringPath -Raw -Encoding UTF8 | ConvertFrom-Json).allow_internet_for_tasks) } catch { }
         $answer = @{ ok = $true; message = '' }
         if (-not $allowed) {
-            $answer = @{ ok = $false; message = 'Internet for VM tasks is switched off in the AWC control panel (Wiring tab). Ask the user to switch it on there, or to switch the disposable VM''s internet on from the tray.' }
+            $answer = @{ ok = $false; message = 'Internet for VM tasks is switched off in the AWC control panel (Wiring tab). Ask the user to switch it on there, or to switch the Non-Persistent VM''s internet on from the tray.' }
         } else {
-            $state = Get-DisposableVMState
+            $state = Get-NonPersistentVMState
             if (-not $state.Running) {
-                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-disposable' 'switched on for a task' $pending[0].Lease.reason 'info' }
-                $state = Get-DisposableVMState
+                if (Invoke-VMControl 'On') { $script:brokerStartedVM = $true; Add-FeedEvent 'vm-nonpersistent' 'switched on for a task' $pending[0].Lease.reason 'info' }
+                $state = Get-NonPersistentVMState
             }
             if ($state.Running -and -not $state.Internet) {
                 if (Invoke-VMControl 'InternetOn') { $script:brokerOwnsInternet = $true; Add-FeedEvent 'internet' 'internet on for a task' $pending[0].Lease.reason 'working' }
-                $state = Get-DisposableVMState
+                $state = Get-NonPersistentVMState
             }
             if (-not ($state.Running -and $state.Internet)) {
-                $answer = @{ ok = $false; message = 'The disposable VM could not be started with internet. Check that Docker Desktop is running, or open the AWC control panel and run the health checks.' }
+                $answer = @{ ok = $false; message = 'The Non-Persistent VM could not be started with internet. Check that Docker Desktop is running, or open the AWC control panel and run the health checks.' }
             }
         }
         foreach ($p in $pending) { try { Write-JsonSnapshot $p.Granted $answer } catch { } }
@@ -162,7 +162,7 @@ function Update-VMBroker([datetime]$Now) {
     }
     # A VM started only for tasks is switched off again after ten quiet minutes.
     if ($script:brokerStartedVM -and ($Now - $script:lastLeaseEnd).TotalMinutes -ge 10) {
-        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-disposable' 'switched off' 'Not used for ten minutes.' 'info' }
+        if (Invoke-VMControl 'Off') { Add-FeedEvent 'vm-nonpersistent' 'switched off' 'Not used for ten minutes.' 'info' }
         $script:brokerStartedVM = $false
     }
 }

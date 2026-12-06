@@ -143,7 +143,7 @@ foreach ($id in $plugOrder) {
 $wiringFooter = New-Object System.Windows.Forms.FlowLayoutPanel
 $wiringFooter.AutoSize = $true; $wiringFooter.Margin = New-Object System.Windows.Forms.Padding(0, 12, 0, 0)
 $internetBox = New-Object System.Windows.Forms.CheckBox
-$internetBox.Text = 'Let tasks switch the disposable VM''s internet on for themselves (clip video, record, read a page, check a site). It goes off again when the task ends.'
+$internetBox.Text = 'Let tasks switch the Non-Persistent VM''s internet on for themselves (clip video, record, read a page, check a site). It goes off again when the task ends.'
 $internetBox.AutoSize = $true; $internetBox.MaximumSize = New-Object System.Drawing.Size(880, 0); $internetBox.ForeColor = $cText
 $wiringScroll.Controls.Add($internetBox)
 $basePromptButton = New-Button 'Base instructions for the assistant...' 'Edit the instructions the assistant always gets'
@@ -234,8 +234,9 @@ function Show-TextEditor([string]$Title, [string]$Help, [string]$Text) {
     [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
     [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 100)))
     [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
-    $help = New-Label $Help $font $cMuted
-    $help.MaximumSize = New-Object System.Drawing.Size(720, 0)
+    # Not "$help": PowerShell names ignore case, so that would overwrite the [string] $Help parameter.
+    $helpLabel = New-Label $Help $font $cMuted
+    $helpLabel.MaximumSize = New-Object System.Drawing.Size(720, 0)
     $box = New-Object System.Windows.Forms.TextBox
     $box.Multiline = $true; $box.ScrollBars = 'Vertical'; $box.Dock = 'Fill'; $box.Text = $Text; $box.AcceptsReturn = $true
     $box.Font = New-Object System.Drawing.Font('Segoe UI', 11); $box.AccessibleName = $Title
@@ -244,7 +245,7 @@ function Show-TextEditor([string]$Title, [string]$Help, [string]$Text) {
     $save = New-Button 'Save and push to the assistant'; $save.DialogResult = 'OK'
     $cancel = New-Button 'Cancel'; $cancel.DialogResult = 'Cancel'
     $row.Controls.Add($save); $row.Controls.Add($cancel)
-    $layout.Controls.Add($help, 0, 0); $layout.Controls.Add($box, 0, 1); $layout.Controls.Add($row, 0, 2)
+    $layout.Controls.Add($helpLabel, 0, 0); $layout.Controls.Add($box, 0, 1); $layout.Controls.Add($row, 0, 2)
     $dlg.Controls.Add($layout); $dlg.CancelButton = $cancel
     $result = $dlg.ShowDialog($form)
     $newText = $box.Text
@@ -297,7 +298,7 @@ $liveButtons.Controls.Add($openOutputs); $liveButtons.Controls.Add($clearFeed); 
 $liveLayout.Controls.Add($liveButtons, 0, 3)
 $openOutputs.add_Click({ [System.IO.Directory]::CreateDirectory($outputsDir) | Out-Null; Start-Process explorer.exe -ArgumentList ('"' + $outputsDir + '"') })
 $clearFeed.add_Click({ $feedList.Items.Clear() })
-$partNames = @{ 'vm-persistent' = 'VM (keeps files)'; 'vm-disposable' = 'Disposable VM'; 'memory' = 'Memory'; 'internet' = 'Internet'; 'model' = 'Model'; 'wiring' = 'Wiring'; 'outputs' = 'AWC Outputs' }
+$partNames = @{ 'vm-persistent' = 'Persistent VM'; 'vm-nonpersistent' = 'Non-Persistent VM'; 'memory' = 'Memory'; 'internet' = 'Internet'; 'model' = 'Model'; 'wiring' = 'Wiring'; 'outputs' = 'AWC Outputs' }
 $script:feedPositions = @{}
 function Add-FeedItem($Entry) {
     $when = try { ([datetime]::Parse([string]$Entry.at)).ToString('HH:mm:ss') } catch { '' }
@@ -373,7 +374,7 @@ function Update-LiveHeader([datetime]$Now) {
         if ($script:healthTask.Status -eq 'RanToCompletion') {
             try {
                 $h = $script:healthTask.Result | ConvertFrom-Json
-                $text = 'VM (keeps files): ' + $(if ($h.persistent) { 'on' } else { 'off' }) + '.   Disposable VM: ' + $(if ($h.disposable) { 'on' } else { 'off' }) + '.   Memory: ' + $(if ($h.memory) { 'answering' } else { 'not answering' }) + '.'
+                $text = 'Persistent VM: ' + $(if ($h.persistent) { 'on' } else { 'off' }) + '.   Non-Persistent VM: ' + $(if ($h.'non-persistent') { 'on' } else { 'off' }) + '.   Memory: ' + $(if ($h.memory) { 'answering' } else { 'not answering' }) + '.'
             } catch { }
         }
         $vmLine.Text = $text

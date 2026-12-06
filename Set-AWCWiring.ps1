@@ -96,6 +96,25 @@ function Invoke-OpenHands([string]$Verb, $Payload) {
         '-v', "${wiringDir}:/w:ro", 'awc-vm:1.0', 'python', '/w/openhands_wiring.py', $Verb) ($Payload | ConvertTo-Json -Depth 8 -Compress)
     return Read-JsonLine $r.Text
 }
+# The OpenHands check starts a small container, which takes a few seconds, so Status starts it
+# first and lets it run while Open WebUI is checked.
+function Start-OpenHandsCheck($Payload) {
+    $volume = Get-OpenHandsVolume
+    if (-not $volume) { return $null }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'docker'
+    $psi.Arguments = "run --rm -i --network none --user 0 -v `"${volume}:/oh`" -v `"${wiringDir}:/w:ro`" awc-vm:1.0 python /w/openhands_wiring.py status"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Write(($Payload | ConvertTo-Json -Depth 8 -Compress)); $proc.StandardInput.Close()
+    return @{ Process = $proc; Output = $proc.StandardOutput.ReadToEndAsync(); Errors = $proc.StandardError.ReadToEndAsync() }
+}
+function Receive-OpenHandsCheck($Started) {
+    if (-not $Started) { return $null }
+    if (-not $Started.Process.WaitForExit(60000)) { try { $Started.Process.Kill() } catch { }; return $null }
+    return Read-JsonLine $Started.Output.Result
+}
 function Get-ToolHealth {
     try { return Invoke-RestMethod -Uri "http://127.0.0.1:$toolsPort/health" -TimeoutSec 8 } catch { return $null }
 }
@@ -165,9 +184,10 @@ function Invoke-Apply {
 
 function Get-Status {
     $w = Read-Wiring
+    $ohCheck = Start-OpenHandsCheck @{ servers = [ordered]@{ 'awc-vm' = (Get-McpUrl 'vm'); 'awc-memory' = (Get-McpUrl 'memory') } }
     $tools = Get-ToolHealth
     $web = Invoke-OpenWebUI 'status' @{ model = $w.model }
-    $oh = Invoke-OpenHands 'status' @{ servers = [ordered]@{ 'awc-vm' = (Get-McpUrl 'vm'); 'awc-memory' = (Get-McpUrl 'memory') } }
+    $oh = Receive-OpenHandsCheck $ohCheck
     $ohRunning = Test-Container 'awc-coding-openhands'
     $list = @()
     foreach ($id in 'webui-vm', 'webui-memory', 'webui-search', 'openhands-vm', 'openhands-memory') {
@@ -187,7 +207,7 @@ function Get-Status {
                         if ($web.vm.connection -and -not $web.vm.reachable) { $problems += 'Open WebUI cannot reach the tool server.' }
                     }
                 }
-                if ($wanted -and $tools -and -not $tools.persistent -and -not $tools.disposable) { $notes += 'Both VMs are off. That is fine: the assistant asks for one when it needs it, and tasks start the disposable one.' }
+                if ($wanted -and $tools -and -not $tools.persistent -and -not $tools.'non-persistent') { $notes += 'Both VMs are off. That is fine: the assistant asks for one when it needs it, and tasks start the Non-Persistent VM.' }
             }
             'webui-memory' {
                 if (-not $web) { $problems += 'Open WebUI is not running.' }
@@ -227,7 +247,10 @@ function Get-Status {
                 if (-not $ohRunning) { $notes += 'OpenHands is switched off; it uses this plug when started.' }
             }
         }
-        if ($wanted -and -not $tools) { $problems += 'The AWC tool server is not answering.' }
+        # Web search goes straight from Open WebUI to SearXNG, so it does not need the tool server.
+        if ($wanted -and -not $tools -and $id -ne 'webui-search') {
+            $problems += 'The AWC tool server is not answering. If it was just restarted, wait a moment and press Check again; otherwise press Repair.'
+        }
         if (-not $wanted -and $present) { $problems += 'It is unplugged here but still connected.' }
         $state = if ($problems) { 'Repair' } elseif ($wanted) { 'Connected' } else { 'Disconnected' }
         $list += [ordered]@{ id = $id; title = $p.title; from = $p.from; to = $p.to; connected = $wanted; state = $state

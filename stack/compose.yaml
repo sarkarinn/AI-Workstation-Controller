@@ -51,20 +51,20 @@ services:
     # The only writable folder: the live activity feed, "VM needed" notices and
     # internet requests that the AWC tray answers.
     volumes: ["../runtime/signals:/signals"]
-    networks: [awc-net, awc-vm-net, awc-vm-temp-net]
+    networks: [awc-net, awc-vm-net, awc-vm-nonpersistent-net]
 
   # The two VMs. They are locked-down Linux containers (Windows 10 Home has no Hyper-V),
   # off until switched on, so they cost nothing when unused (profile 'vm'). Neither can see
   # Windows files except AWC Outputs, and neither has internet unless it is switched on from
   # the tray (Set-AWCVM.ps1) or lent for one task.
   # Persistent: keeps its files and installed tools until you reset it.
-  awc-vm-keep:
+  awc-vm-persistent:
     build:
       context: ./vm
       args:
         LISTS_DATE: ${AWC_LISTS_DATE:-unset}
     image: awc-vm:1.0
-    container_name: awc-vm-keep
+    container_name: awc-vm-persistent
     profiles: [vm]
     restart: "no"
     cap_drop: [ALL]
@@ -79,11 +79,11 @@ services:
     secrets: [vm-token]
     networks: [awc-vm-net]
 
-  # Disposable: read-only system, everything else held in memory and erased
+  # Non-Persistent: read-only system, everything else held in memory and erased
   # whenever it restarts or the assistant asks for a fresh start.
-  awc-vm-disposable:
+  awc-vm-nonpersistent:
     image: awc-vm:1.0
-    container_name: awc-vm-disposable
+    container_name: awc-vm-nonpersistent
     profiles: [vm]
     # Never starts by itself; a fresh start wipes it in place.
     restart: "no"
@@ -101,9 +101,9 @@ services:
     volumes:
       - "${AWC_OUTPUTS:-${USERPROFILE}/Documents/AWC Outputs}:/home/agent/workspace/outputs"
     environment:
-      AWC_DISPOSABLE: "1"
+      AWC_NONPERSISTENT: "1"
     secrets: [vm-token]
-    networks: [awc-vm-temp-net]
+    networks: [awc-vm-nonpersistent-net]
 
 networks:
   awc-net:
@@ -111,8 +111,8 @@ networks:
   awc-vm-net:
     name: awc-vm-net
     internal: true
-  awc-vm-temp-net:
-    name: awc-vm-temp-net
+  awc-vm-nonpersistent-net:
+    name: awc-vm-nonpersistent-net
     internal: true
 
 volumes:

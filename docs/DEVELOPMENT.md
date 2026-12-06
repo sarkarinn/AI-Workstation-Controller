@@ -10,15 +10,15 @@ The governing practice follows the Creative Director's directive: accessibility 
 Tray (AI-Workstation-Tray.ps1) ──starts──> Workstation-Service.ps1 ──> Ollama (Windows, 127.0.0.1:11434)
    │                                                         └──> docker compose (stack/compose.yaml, project "awc")
    ├──owns──> Workstation-Monitor.ps1 ──writes──> runtime/Workstation-*.json, runtime/host-activity.log
-   │             └─ VM broker: answers internet leases, starts/stops the disposable VM, marks new outputs
+   │             └─ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
    └──opens──> AWC-ControlPanel.ps1 (Wiring | Live activity | Health)
                    ├─ Set-AWCWiring.ps1 ──> wiring.json ──> Open WebUI (webui.db) + OpenHands (settings volume)
                    └─ Test-AWCHealth.ps1
 
 Open WebUI ──OpenAPI /vm, /memory──┐
 OpenHands  ──MCP /mcp/<key>/<group>┴─> AWC tool server (127.0.0.1:8765 -> :8000)
-                                         ├─ awc-vm-net (internal) ──────> awc-vm-keep (volume awc-vm-home)
-                                         ├─ awc-vm-temp-net (internal) ─> awc-vm-disposable (read-only, tmpfs)
+                                         ├─ awc-vm-net (internal) ──────> awc-vm-persistent (volume awc-vm-home)
+                                         ├─ awc-vm-nonpersistent-net (internal) ─> awc-vm-nonpersistent (read-only, tmpfs)
                                          ├─ Mem0 (host.docker.internal:8888)
                                          └─ runtime/signals: activity.log, vm-needed.json, leases/
 Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
@@ -32,15 +32,15 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
   - **OpenAPI** per group, at `/vm/openapi.json` and `/memory/openapi.json`. Open WebUI uses these, with connection ids `awc-vm` and `awc-memory`.
   - **MCP** (streamable HTTP, JSON responses), at `/mcp/<group>` with a bearer key or `/mcp/<mcp-key>/<group>`. OpenHands uses the path form because it stores headers encrypted.
 - **Group `vm`:**
-  - `run_in_vm`, `write_vm_file`, `read_vm_file` and `list_vm_files` each take `vm`: `persistent` or `disposable`.
-  - `start_fresh_disposable_vm`.
+  - `run_in_vm`, `write_vm_file`, `read_vm_file` and `list_vm_files` each take `vm`: `persistent` or `non-persistent`.
+  - `start_fresh_non_persistent_vm`.
   - The functions: `clip_video`, `start_recording`, `recording_status`, `stop_recording`, `read_web_page` and `inspect_website`.
 - **Group `memory`:** `remember_fact` and `recall_facts`.
 - Every call writes one JSONL event to `runtime/signals/activity.log`, with the fields at, source, module, label, action, detail and level. It also updates `activity.json`, which is the latest event, for the robot. MCP calls are tagged with the source "OpenHands".
 - A call to a VM that is off returns a plain message and writes `vm-needed.json`.
 - `/health` reports the version, the number of tools, both VMs and memory.
 
-### VM functions (`stack/vm/functions`, run inside the disposable VM)
+### VM functions (`stack/vm/functions`, run inside the Non-Persistent VM)
 
 "VM functions" is Michael's name for these (they were called levers until 6 December). It is an expanding list, not a finished set: the four below are the first, and new ones follow the same pattern (a script in `stack/vm/functions` that prints one JSON line, registered with `@tool` in the tool server, results passed through `check_file` and `deliver`).
 
@@ -64,7 +64,7 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
     - URLhaus matches.
     - A risk verdict.
 
-    It writes `report.md` and `screenshot.png` to `Site reports/<host> <time>`. The tool server wipes the disposable VM afterwards, unless a recording is running.
+    It writes `report.md` and `screenshot.png` to `Site reports/<host> <time>`. The tool server wipes the Non-Persistent VM afterwards, unless a recording is running.
 - `common.py check_file` checks every result before handover:
   - Blocked extensions and MIME types: programs, scripts, archives and Office macros.
   - Media must pass ffprobe.
@@ -76,14 +76,14 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
 
 1. A function that needs the web writes `runtime/signals/leases/<id>.json`.
 2. `Workstation-Monitor.ps1` sees it. If `wiring.json` has `allow_internet_for_tasks` set, the monitor:
-   - starts the disposable VM if it is off,
+   - starts the Non-Persistent VM if it is off,
    - connects it to Docker's `bridge` network,
    - and writes `<id>.granted`.
 3. When the last lease is released, the monitor switches internet off. It only does this if it was the one that turned internet on.
 4. A VM the broker started is stopped after 10 idle minutes.
 5. Every 5 seconds the monitor marks new files in AWC Outputs with Mark-of-the-Web (Zone.Identifier ZoneId=3) and keeps `.incoming` hidden.
 
-The VM that keeps files never gets internet from the broker.
+The Persistent VM never gets internet from the broker.
 
 ### Wiring board (`wiring.json`, `Set-AWCWiring.ps1`, `stack/wiring/`)
 
@@ -140,7 +140,7 @@ The VM that keeps files never gets internet from the broker.
 | awc-chat-openwebui | Open WebUI, the chat page |
 | awc-websearch-searxng | SearXNG web search |
 | awc-tool-server | AWC tools, OpenAPI and MCP (127.0.0.1:8765) |
-| awc-vm-keep / awc-vm-disposable | The two VMs, Compose profile `vm`, off until switched on or leased |
+| awc-vm-persistent / awc-vm-nonpersistent | The two VMs, Compose profile `vm`, off until switched on or leased |
 | awc-memory-mem0 / awc-memory-dashboard / awc-memory-database | Mem0, its dashboard and its Postgres database, in Compose project `awc-memory`. The service files are in `E:\AI-Lab-Setup\mem0-dashboard-pilot\server`, and `stack/memory/mem0.override.yaml` adds the names, ports and the existing database volume |
 | awc-coding-openhands | OpenHands |
 
@@ -152,7 +152,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 |---|---|---|
 | Tray start/stop and health | Functional | Used daily since November |
 | Context and output fix | Functional | Six-file agent task: before the fix, it truncated and invented a file; after, 6/6 files and 16/18 exact citations, twice |
-| VM isolation | Functional | No internet, no host access, no capabilities, uid 1000, the VMs cannot reach each other; the disposable one is read-only and wipes in 2 s |
+| VM isolation | Functional | No internet, no host access, no capabilities, uid 1000, the VMs cannot reach each other; the Non-Persistent VM is read-only and wipes in 2 s |
 | Internet for a task (broker) | Functional | Through the tool server: VM off, then started, internet on, task done, internet off, Mark-of-the-Web applied |
 | clip_video | Functional | 15 s of 1080p with sound in 29 s; MP3 in 14 s; found a video on a page yt-dlp does not know |
 | Recording | Functional | Stream and page recordings started, checked and stopped; page recordings have no sound |

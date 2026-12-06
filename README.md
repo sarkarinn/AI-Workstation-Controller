@@ -14,7 +14,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 | Open WebUI | The chat window | http://localhost:3000 |
 | SearXNG | Private web search for the assistant | http://localhost:8080 |
 | AWC tools | Give the assistant the VMs, the VM functions and long-term memory | Docker, port 8765 (this PC only) |
-| VMs | **VM (keeps files)** remembers its work. **Disposable VM** is wiped after use and is for untrusted work. Both have Python, ffmpeg, yt-dlp, pandoc and Firefox | Docker |
+| VMs | **Persistent VM** remembers its work. **Non-Persistent VM** is wiped after use and is for untrusted work. Both have Python, ffmpeg, yt-dlp, pandoc and Firefox | Docker |
 | Mem0 | Long-term memory store and dashboard | http://localhost:3088 |
 | OpenHands | Coding agent, which can use the VMs and memory too | http://localhost:3001 |
 
@@ -45,7 +45,7 @@ Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, S
 
 Right-click the robot and choose **Open control panel**.
 
-- **Wiring.** Each plug connects two parts: Open WebUI to the VMs, to memory and to web search; OpenHands to the VMs and to memory. A plug shows **Connected** (green) when it works and **Repair** (amber) when it does not. **Unplug** switches a connection off cleanly, removing the tools, the instructions and the starter prompts; **Plug in** puts them back. **What the assistant is told** lets you edit, in plain words, how the assistant should use that part. A tick box decides whether tasks may switch the disposable VM's internet on for themselves.
+- **Wiring.** Each plug connects two parts: Open WebUI to the VMs, to memory and to web search; OpenHands to the VMs and to memory. A plug shows **Connected** (green) when it works and **Repair** (amber) when it does not. **Unplug** switches a connection off cleanly, removing the tools, the instructions and the starter prompts; **Plug in** puts them back. **What the assistant is told** lets you edit, in plain words, how the assistant should use that part. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
 - **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card.
 - **Health.** Checks every part in order (Docker, Ollama, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
 
@@ -54,15 +54,15 @@ Right-click the robot and choose **Open control panel**.
 Right-click the robot icon:
 
 - **Open WebUI**, **Start** and **Stop** the workstation, **Show status**, **Open control panel**.
-- **VM (keeps files)** and **Disposable VM**: both are off until you choose **Turn on**, or until a task needs the disposable one, so they use nothing when idle. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
+- **Persistent VM** and **Non-Persistent VM**: both are off until you choose **Turn on**, or until a task needs the Non-Persistent VM, so they use nothing when idle. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
 - **Open AWC Outputs folder**, **Check for updates**, **Open Memory Dashboard**.
 
 The robot shows what the assistant is doing: thinking, typing, using a VM, using memory, or switching internet on for a task. It warns you when the assistant needed a VM that is off, and when a request was too long and got cut (the main cause of made-up answers).
 
 ## Safety
 
-- The VMs run as an unprivileged user with no extra permissions, limited CPU and memory, and no network except the tool server. The disposable one also has a read-only system and keeps everything in memory.
-- Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **disposable** VM's internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The VM that keeps files never gets internet unless you switch it on.
+- The VMs run as an unprivileged user with no extra permissions, limited CPU and memory, and no network except the tool server. The Non-Persistent VM also has a read-only system and keeps everything in memory.
+- Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **Non-Persistent VM**'s internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The Persistent VM never gets internet unless you switch it on.
 - The browser in the VMs is Firefox with ads and trackers always blocked (EasyList, EasyPrivacy and uBlock filter lists), and with downloads, notifications, location and WebRTC switched off.
 - All web pages and APIs listen on this PC only (127.0.0.1). Keep `config.json` and `stack\secrets` private.
 

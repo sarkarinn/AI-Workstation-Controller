@@ -56,7 +56,7 @@ $fixes = @{
     'start-tools' = { (Invoke-Native 'docker' @('compose', '-f', (Join-Path $stack 'compose.yaml'), 'up', '-d', 'awc-tool-server')).Text }
     'start-memory' = { Push-Location $root; try { (Invoke-Native 'cmd.exe' @('/c', $memoryCommand)).Text } finally { Pop-Location } }
     'repair-wiring' = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Set-AWCWiring.ps1') -Action Repair }
-    'build-vm' = { (Invoke-Native 'docker' @('compose', '-f', (Join-Path $stack 'compose.yaml'), '--profile', 'vm', 'build', 'awc-vm-keep')).Text }
+    'build-vm' = { (Invoke-Native 'docker' @('compose', '-f', (Join-Path $stack 'compose.yaml'), '--profile', 'vm', 'build', 'awc-vm-persistent')).Text }
     'fix-search' = {
         $add = "`n# Added by AWC: more engines, because DuckDuckGo often answers with a CAPTCHA.`nengines:`n  - name: brave`n    disabled: false`n  - name: bing`n    disabled: false`n  - name: startpage`n    disabled: false`n  - name: wikipedia`n    disabled: false`n"
         $has = Invoke-Native 'docker' @('exec', 'awc-websearch-searxng', 'grep', '-c', 'Added by AWC', '/etc/searxng/settings.yml')
@@ -158,9 +158,9 @@ if ($dockerOk) {
     $image = Invoke-Native 'docker' @('image', 'inspect', 'awc-vm:1.0', '--format', '{{.Size}}')
     if (-not $image.Ok) { Add-Check 'vm-image' 'VMs' 'VM image' 'fail' 'The VM image has not been built.' 'Build it (takes a few minutes).' 'build-vm' }
     else { Add-Check 'vm-image' 'VMs' 'VM image' 'ok' "Built ($([math]::Round([double]$image.Text.Trim() / 1GB, 1)) GB, with Firefox, ffmpeg and yt-dlp)." }
-    foreach ($v in @(@{ Id = 'vm-keep'; Name = 'VM (keeps files)'; C = 'awc-vm-keep'; Key = 'persistent' }, @{ Id = 'vm-disposable'; Name = 'Disposable VM'; C = 'awc-vm-disposable'; Key = 'disposable' })) {
+    foreach ($v in @(@{ Id = 'vm-persistent'; Name = 'Persistent VM'; C = 'awc-vm-persistent'; Key = 'persistent' }, @{ Id = 'vm-nonpersistent'; Name = 'Non-Persistent VM'; C = 'awc-vm-nonpersistent'; Key = 'non-persistent' })) {
         $st = Get-ContainerState $v.C
-        if (-not $st -or -not $st.Running) { Add-Check $v.Id 'VMs' $v.Name 'info' 'Off. That is normal: switch it on from the tray when you want it; tasks start the disposable one by themselves.' }
+        if (-not $st -or -not $st.Running) { Add-Check $v.Id 'VMs' $v.Name 'info' 'Off. That is normal: switch it on from the tray when you want it; tasks start the Non-Persistent VM by themselves.' }
         elseif ($health -and -not $health.($v.Key)) { Add-Check $v.Id 'VMs' $v.Name 'warn' 'On, but the tool server cannot reach it.' 'Switch it off and on again from the tray.' }
         else { Add-Check $v.Id 'VMs' $v.Name $(if ($st.Internet) { 'warn' } else { 'ok' }) $(if ($st.Internet) { 'On, with internet on. Switch internet off when you no longer need it.' } else { 'On, no internet.' }) }
     }
@@ -180,7 +180,7 @@ if ($dockerOk) {
 
 # ---------- 4. The tray (it lends internet to VM tasks) ----------
 $tray = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'AI-Workstation-Tray\.ps1|Initialize-AI-Workstation\.ps1' }
-if ($tray) { Add-Check 'tray' 'Wiring' 'AWC tray' 'ok' 'Running. It switches the disposable VM''s internet on for tasks, and off afterwards.' }
+if ($tray) { Add-Check 'tray' 'Wiring' 'AWC tray' 'ok' 'Running. It switches the Non-Persistent VM''s internet on for tasks, and off afterwards.' }
 else { Add-Check 'tray' 'Wiring' 'AWC tray' 'warn' 'Not running, so tasks that need internet (clip video, read a page, check a site) will fail.' 'Start the AWC tray.' 'start-tray' }
 
 # ---------- 5. End to end: the model uses a tool ----------

@@ -284,8 +284,8 @@ foreach ($item in @(
 # The QEMU AI-Lab VM was archived on 6 December 2026; these replace it.
 $vmScript = Join-Path $root 'Set-AWCVM.ps1'
 if (Test-Path -LiteralPath $vmScript) {
-    $optionalServices += @{ Key='VM'; Name='VM (keeps files)'; Port='None'; Container='awc-vm-keep'; VM='Persistent'; State='Checking'; Internet=$false }
-    $optionalServices += @{ Key='VMTemp'; Name='Disposable VM'; Port='None'; Container='awc-vm-disposable'; VM='Disposable'; State='Checking'; Internet=$false }
+    $optionalServices += @{ Key='VM'; Name='Persistent VM'; Port='None'; Container='awc-vm-persistent'; VM='Persistent'; State='Checking'; Internet=$false }
+    $optionalServices += @{ Key='VMNonPersistent'; Name='Non-Persistent VM'; Port='None'; Container='awc-vm-nonpersistent'; VM='Non-Persistent'; State='Checking'; Internet=$false }
 }
 
 # VM menus: plain-language controls for the optional safety tier.
@@ -376,7 +376,7 @@ foreach ($vmItem in $vmItems) {
     $sbOn = New-Object System.Windows.Forms.ToolStripMenuItem('Internet on')
     $sbOff = New-Object System.Windows.Forms.ToolStripMenuItem('Internet off')
     $sbCopy = New-Object System.Windows.Forms.ToolStripMenuItem('Copy its files to Documents')
-    $sbResetText = if ($vmItem.VM -eq 'Disposable') { 'Wipe it now' } else { 'Reset (erase everything in it)' }
+    $sbResetText = if ($vmItem.VM -eq 'Non-Persistent') { 'Wipe it now' } else { 'Reset (erase everything in it)' }
     $sbReset = New-Object System.Windows.Forms.ToolStripMenuItem($sbResetText)
     foreach ($entry in @($sbPower, $sbOn, $sbOff, $sbCopy, $sbReset)) { $entry.Tag = $vmItem.Key }
     [void]$sbRoot.DropDownItems.Add($sbPower)

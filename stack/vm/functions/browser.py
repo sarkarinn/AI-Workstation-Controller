@@ -304,7 +304,7 @@ def cmd_inspect(url: str):
     stamp = time.strftime("%Y-%m-%d %H%M")
     folder = f"Site reports/{safe_name(final_host or start_host, 'site')} {stamp}"
     lines = [f"# Site report: {final_host or start_host}", "",
-             f"Checked {time.strftime('%d %B %Y at %H:%M UTC', time.gmtime())} in the AWC disposable VM, which was wiped afterwards.", "",
+             f"Checked {time.strftime('%d %B %Y at %H:%M UTC', time.gmtime())} in the AWC Non-Persistent VM, which was wiped afterwards.", "",
              f"**Verdict: {verdict}**", "",
              f"- Address you gave: {url}", f"- Where it ended up: {final_url}", f"- Page title: {title or '(none)'}",
              f"- HTTP status: {status}", ""]

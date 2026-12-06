@@ -1,6 +1,6 @@
 """AWC tool server: the tools the assistant can use, in two plugs.
 
-  /vm/...       the two Linux VMs (persistent and disposable) and the VM functions
+  /vm/...       the two Linux VMs (Persistent and Non-Persistent) and the VM functions
   /memory/...   long-term memory in the local Mem0 service
 
 Open WebUI reads /vm/openapi.json and /memory/openapi.json as two separate tool
@@ -17,7 +17,9 @@ import json
 import os
 import secrets as pysecrets
 import shlex
+import socket
 import time
+from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
 from pathlib import Path
 from typing import Literal, Optional
@@ -32,18 +34,18 @@ from pydantic import BaseModel, Field
 
 VERSION = "2.0.0"
 VM_URLS = {
-    "persistent": os.environ.get("VM_KEEP_URL", "http://awc-vm-keep:8000"),
-    "disposable": os.environ.get("VM_DISPOSABLE_URL", "http://awc-vm-disposable:8000"),
+    "persistent": os.environ.get("VM_PERSISTENT_URL", "http://awc-vm-persistent:8000"),
+    "non-persistent": os.environ.get("VM_NONPERSISTENT_URL", "http://awc-vm-nonpersistent:8000"),
 }
-VM_LABELS = {"persistent": "VM (keeps files)", "disposable": "Disposable VM"}
+VM_LABELS = {"persistent": "Persistent VM", "non-persistent": "Non-Persistent VM"}
 MEM0_URL = os.environ.get("MEM0_URL", "http://host.docker.internal:8888")
 MEM0_SCOPE = {"user_id": os.environ.get("MEM0_USER_ID", "awc-user"), "agent_id": "awc-assistant"}
 SIGNALS = Path("/signals")
 LEASES = SIGNALS / "leases"
 
-VMName = Literal["persistent", "disposable"]
+VMName = Literal["persistent", "non-persistent"]
 VM_HELP = ("Which VM: 'persistent' keeps files and installed tools between chats; "
-           "'disposable' is wiped on every fresh start, for throwaway or untrusted work.")
+           "'non-persistent' is wiped on every fresh start, for throwaway or untrusted work.")
 SOURCE = contextvars.ContextVar("source", default="Open WebUI")
 
 
@@ -91,7 +93,7 @@ def write_atomic(path: Path, value: dict):
 
 
 def log_activity(module: str, action: str, detail: str = "", level: str = "info", label: str = ""):
-    """module: 'vm-persistent', 'vm-disposable', 'memory' or 'internet'. level: info, working, done, warning, error."""
+    """module: 'vm-persistent', 'vm-nonpersistent', 'memory' or 'internet'. level: info, working, done, warning, error."""
     entry = {"at": now_utc(), "source": SOURCE.get(), "module": module, "label": label or module,
              "action": action, "detail": (detail or "")[:400], "level": level}
     try:
@@ -126,34 +128,34 @@ def vm(which: str, path: str, payload=None, timeout=60, quiet=False):
 # ---------- internet lent for one task ----------
 
 def internet_for_task(reason: str, minutes: int) -> str:
-    """Ask the AWC tray to start the disposable VM and switch its internet on for this task.
+    """Ask the AWC tray to start the Non-Persistent VM and switch its internet on for this task.
 
     The tray decides (the wiring board can forbid it), and switches internet off again
     when the task releases it or the time runs out, unless the user had switched it on."""
     LEASES.mkdir(exist_ok=True)
     lease = f"{int(time.time() * 1000)}-{pysecrets.token_hex(3)}"
-    write_atomic(LEASES / f"{lease}.json", {"id": lease, "vm": "disposable", "reason": reason[:200],
+    write_atomic(LEASES / f"{lease}.json", {"id": lease, "vm": "non-persistent", "reason": reason[:200],
                                             "until": time.time() + minutes * 60, "at": now_utc()})
-    log_activity("internet", "asked for internet", reason, "working", "Disposable VM")
+    log_activity("internet", "asked for internet", reason, "working", "Non-Persistent VM")
     granted = LEASES / f"{lease}.granted"
     deadline = time.time() + 90
     while time.time() < deadline and not granted.exists():
         time.sleep(0.5)
     if not granted.exists():
         release(lease)
-        log_activity("internet", "not answered", "The AWC tray did not answer.", "error", "Disposable VM")
+        log_activity("internet", "not answered", "The AWC tray did not answer.", "error", "Non-Persistent VM")
         raise HTTPException(status_code=503, detail=(
-            "This task needs the disposable VM with internet, and the AWC tray switches that on. "
+            "This task needs the Non-Persistent VM with internet, and the AWC tray switches that on. "
             "The tray did not answer, so tell the user to start the AWC tray (AI Workstation) and try again."))
     answer = json.loads(granted.read_text() or "{}")
     if not answer.get("ok"):
         release(lease)
-        log_activity("internet", "refused", answer.get("message", ""), "warning", "Disposable VM")
+        log_activity("internet", "refused", answer.get("message", ""), "warning", "Non-Persistent VM")
         raise HTTPException(status_code=403, detail=answer.get("message") or "The user has not allowed internet for VM tasks.")
-    log_activity("internet", "internet on for task", reason, "working", "Disposable VM")
+    log_activity("internet", "internet on for task", reason, "working", "Non-Persistent VM")
     for _ in range(60):
         try:
-            vm("disposable", "/health", timeout=3, quiet=True)
+            vm("non-persistent", "/health", timeout=3, quiet=True)
             break
         except HTTPException:
             time.sleep(0.5)
@@ -173,7 +175,7 @@ RECORDING_LEASES: dict[str, str] = {}
 
 def run_vm_function(script: str, args: list[str], timeout: int) -> dict:
     command = "python /opt/awc/functions/" + script + " " + " ".join(shlex.quote(a) for a in args)
-    out = vm("disposable", "/exec", {"command": command, "timeout_seconds": timeout}, timeout=timeout + 20)
+    out = vm("non-persistent", "/exec", {"command": command, "timeout_seconds": timeout}, timeout=timeout + 20)
     for line in reversed((out.get("stdout") or "").strip().splitlines()):
         if line.startswith("{"):
             try:
@@ -187,16 +189,16 @@ def run_vm_function(script: str, args: list[str], timeout: int) -> dict:
 
 def vm_function(name: str, script: str, args: list[str], reason: str, minutes: int, timeout: int) -> dict:
     lease = internet_for_task(reason, minutes)
-    log_activity("vm-disposable", name, reason, "working", "Disposable VM")
+    log_activity("vm-nonpersistent", name, reason, "working", "Non-Persistent VM")
     try:
         result = run_vm_function(script, args, timeout)
     finally:
         release(lease)
-        log_activity("internet", "internet off", "Task finished.", "info", "Disposable VM")
+        log_activity("internet", "internet off", "Task finished.", "info", "Non-Persistent VM")
     level = "done" if result.get("ok") else "error"
     summary = result.get("verdict") or result.get("error") or ", ".join(
         f.get("windows_path", "") for f in result.get("files", []) if isinstance(f, dict))
-    log_activity("vm-disposable", name + (" finished" if result.get("ok") else " failed"), summary, level, "Disposable VM")
+    log_activity("vm-nonpersistent", name + (" finished" if result.get("ok") else " failed"), summary, level, "Non-Persistent VM")
     return result
 
 
@@ -296,12 +298,12 @@ class Nothing(BaseModel):
     pass
 
 
-@tool("vm", "fresh", "start_fresh_disposable_vm", "Wipe the disposable VM and start it clean")
-def start_fresh_disposable_vm(body: Optional[Nothing] = None):
-    """Erase everything in the disposable VM (except the AWC Outputs folder) and start it clean.
-    Takes a few seconds. The persistent VM is not touched."""
-    log_activity("vm-disposable", "wiped", "Fresh start", "info", VM_LABELS["disposable"])
-    return vm("disposable", "/fresh", {}, timeout=30)
+@tool("vm", "fresh", "start_fresh_non_persistent_vm", "Wipe the Non-Persistent VM and start it clean")
+def start_fresh_non_persistent_vm(body: Optional[Nothing] = None):
+    """Erase everything in the Non-Persistent VM (except the AWC Outputs folder) and start it clean.
+    Takes a few seconds. The Persistent VM is not touched."""
+    log_activity("vm-nonpersistent", "wiped", "Fresh start", "info", VM_LABELS["non-persistent"])
+    return vm("non-persistent", "/fresh", {}, timeout=30)
 
 
 class ClipVideo(BaseModel):
@@ -316,11 +318,11 @@ class ClipVideo(BaseModel):
 @tool("vm", "clip_video", "clip_video", "Download a video, part of a video, or its sound, from any site")
 def clip_video(body: ClipVideo):
     """Download a video, a clip of it (start and end), or only its sound, from almost any website,
-    in the disposable VM with internet switched on just for this task. If the site is unknown, Firefox
+    in the Non-Persistent VM with internet switched on just for this task. If the site is unknown, Firefox
     opens the page and finds the stream itself. The file is checked (real video or audio, no programs)
     and saved to the user's Documents\\AWC Outputs\\Videos or \\Audio folder. Tell the user the file name.
     For further conversion (other formats, cutting, joining), use run_in_vm with ffmpeg on the
-    file in outputs/ with vm='disposable'."""
+    file in outputs/ with vm='non-persistent'."""
     args = ["clip", check_web_address(body.url)]
     for flag, value in (("--start", body.start), ("--end", body.end), ("--name", body.name)):
         if value:
@@ -342,7 +344,7 @@ class StartRecording(BaseModel):
 @tool("vm", "record/start", "start_recording", "Record a stream or a web page for a set time")
 def start_recording(body: StartRecording):
     """Start recording a live stream, video or web page in the background for up to 4 hours, in the
-    disposable VM with internet on for the recording only. Returns a job name at once; use
+    Non-Persistent VM with internet on for the recording only. Returns a job name at once; use
     recording_status to check it and stop_recording to end early. The finished, checked file is saved
     to Documents\\AWC Outputs\\Recordings."""
     url = check_web_address(body.url)
@@ -353,10 +355,10 @@ def start_recording(body: StartRecording):
     result = run_vm_function("media.py", args, 60)
     if result.get("ok"):
         RECORDING_LEASES[result["job"]] = lease
-        log_activity("vm-disposable", "recording", f"{body.minutes} min of {url}", "working", "Disposable VM")
+        log_activity("vm-nonpersistent", "recording", f"{body.minutes} min of {url}", "working", "Non-Persistent VM")
     else:
         release(lease)
-        log_activity("vm-disposable", "recording failed", result.get("error", ""), "error", "Disposable VM")
+        log_activity("vm-nonpersistent", "recording failed", result.get("error", ""), "error", "Non-Persistent VM")
     return result
 
 
@@ -367,10 +369,10 @@ class RecordingJob(BaseModel):
 def finish_recording(job: str, result: dict) -> dict:
     if result.get("status") in ("done", "failed") and job in RECORDING_LEASES:
         release(RECORDING_LEASES.pop(job))
-        log_activity("internet", "internet off", "Recording finished.", "info", "Disposable VM")
+        log_activity("internet", "internet off", "Recording finished.", "info", "Non-Persistent VM")
         detail = (result.get("result") or {}).get("windows_path") or result.get("error", "")
-        log_activity("vm-disposable", "recording " + result["status"], detail,
-                     "done" if result["status"] == "done" else "error", "Disposable VM")
+        log_activity("vm-nonpersistent", "recording " + result["status"], detail,
+                     "done" if result["status"] == "done" else "error", "Non-Persistent VM")
     return result
 
 
@@ -393,7 +395,7 @@ class WebPage(BaseModel):
 
 @tool("vm", "read_web_page", "read_web_page", "Open a web page in the VM's Firefox and read it")
 def read_web_page(body: WebPage):
-    """Open a web page in Firefox inside the disposable VM, with ads and trackers always blocked,
+    """Open a web page in Firefox inside the Non-Persistent VM, with ads and trackers always blocked,
     and return it as an accessibility tree: headings, links (with their addresses), buttons and text,
     the way a screen reader sees it. Use it to read pages the user names, follow links, or look
     something up on a specific site. For searching the web in general, use web search instead."""
@@ -408,7 +410,7 @@ class Website(BaseModel):
 
 @tool("vm", "inspect_website", "inspect_website", "Safely check a website the user does not trust")
 def inspect_website(body: Website):
-    """Open a website the user does not trust in the disposable VM and report what it does: where it
+    """Open a website the user does not trust in the Non-Persistent VM and report what it does: where it
     redirects, which companies it contacts, whether it matches a known-malware list, tries to download
     files, asks for passwords, opens pop-ups or hides code. Saves a report and a screenshot to
     Documents\\AWC Outputs\\Site reports, then wipes the VM. Tell the user the verdict and the
@@ -417,8 +419,8 @@ def inspect_website(body: Website):
     result = vm_function("inspect site", "browser.py", ["inspect", url], f"inspect {url}", 5, 200)
     if not RECORDING_LEASES:
         try:
-            vm("disposable", "/fresh", {}, timeout=30, quiet=True)
-            log_activity("vm-disposable", "wiped", "After inspecting a site", "info", "Disposable VM")
+            vm("non-persistent", "/fresh", {}, timeout=30, quiet=True)
+            log_activity("vm-nonpersistent", "wiped", "After inspecting a site", "info", "Non-Persistent VM")
         except HTTPException:
             pass
     return result
@@ -549,19 +551,38 @@ def mcp_delete(group: str, key: str = ""):
     return Response(status_code=204)
 
 
+DNS_POOL = ThreadPoolExecutor(max_workers=4)
+
+
 @app.get("/health", include_in_schema=False)
 def health():
-    status = {"tools": True, "version": VERSION}
-    for name in VM_URLS:
+    # A VM that is off has no network name, and looking it up can take seconds, so all
+    # three checks run at the same time: the answer takes as long as the slowest one.
+    def vm_up(name):
+        # A running VM's name resolves at once; for a stopped one Docker's DNS takes about
+        # 8 s to give up, so wait one second at most (the lookup thread finishes on its own).
+        lookup = DNS_POOL.submit(socket.gethostbyname, urlparse(VM_URLS[name]).hostname)
+        try:
+            lookup.result(timeout=1)
+        except Exception:
+            return False
         try:
             vm(name, "/health", timeout=3, quiet=True)
-            status[name] = True
+            return True
         except HTTPException:
-            status[name] = False
-    try:
-        req = UrlRequest(MEM0_URL + "/auth/setup-status")
-        with urlopen(req, timeout=3) as r:
-            status["memory"] = r.status == 200
-    except Exception:
-        status["memory"] = False
+            return False
+
+    def memory_up():
+        try:
+            with urlopen(UrlRequest(MEM0_URL + "/auth/setup-status"), timeout=3) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        vms = {name: pool.submit(vm_up, name) for name in VM_URLS}
+        memory = pool.submit(memory_up)
+        status = {"tools": True, "version": VERSION}
+        status.update({name: f.result() for name, f in vms.items()})
+        status["memory"] = memory.result()
     return status

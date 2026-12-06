@@ -59,6 +59,12 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
 19. **Check-only setup.** `Setup-AWC.ps1 -Verify` changes nothing. It runs clean on Michael's account. He runs it himself as "Agentic Developer". Claude does not sign in as another user.
 20. **Qwen 4 (6 December).** The only release so far is Qwen4-35B-A3B. Even its smallest build (Unsloth 1-bit) is 21 GB, and Ollama's build is 36 GB, so none fits 8 GB of VRAM. Michael chose to wait for a smaller Qwen 4 and not to try a 2-bit split across the card and RAM.
 
+21. **Names, settled by Michael.** "VM levers" became **VM functions**, an expanding list that is not yet complete. The two VMs became the **Persistent VM** and the **Non-Persistent VM**, replacing "keeps files" and "disposable" everywhere: the tray, the robot, the control panel, the assistant's instructions, the tool descriptions, the starter prompts, the docs and the container names (`awc-vm-persistent`, `awc-vm-nonpersistent`). Items 12 to 20 above use the older wording.
+22. **Control panel fixes.**
+    - "What the assistant is told" crashed. The cause: PowerShell variable names ignore case, so a `$help` label overwrote the `[string]$Help` parameter.
+    - When the tool server was restarting, the search plug wrongly asked for repair. It no longer does, because search never needed the tool server.
+    - The wiring check is quicker, about 2.5 s instead of 6 s. Docker's DNS takes 8 s to give up on the name of a switched-off VM, so the tool server now waits for it for one second at most.
+
 ## Standing rules
 
 - Never run hidden heavy background work on Michael's PC. MLAT training is started and stopped only by him.
