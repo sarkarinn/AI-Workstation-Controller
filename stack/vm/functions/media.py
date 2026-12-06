@@ -1,4 +1,4 @@
-"""AWC VM lever: video and audio.
+"""AWC VM function: video and audio.
 
   media.py clip URL [--start T] [--end T] [--audio-only] [--audio-format mp3] [--name N]
   media.py record-start URL --minutes M [--mode stream|page] [--name N]

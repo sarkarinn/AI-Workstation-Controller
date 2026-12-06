@@ -34,13 +34,15 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
 - **Group `vm`:**
   - `run_in_vm`, `write_vm_file`, `read_vm_file` and `list_vm_files` each take `vm`: `persistent` or `disposable`.
   - `start_fresh_disposable_vm`.
-  - The levers: `clip_video`, `start_recording`, `recording_status`, `stop_recording`, `read_web_page` and `inspect_website`.
+  - The functions: `clip_video`, `start_recording`, `recording_status`, `stop_recording`, `read_web_page` and `inspect_website`.
 - **Group `memory`:** `remember_fact` and `recall_facts`.
 - Every call writes one JSONL event to `runtime/signals/activity.log`, with the fields at, source, module, label, action, detail and level. It also updates `activity.json`, which is the latest event, for the robot. MCP calls are tagged with the source "OpenHands".
 - A call to a VM that is off returns a plain message and writes `vm-needed.json`.
 - `/health` reports the version, the number of tools, both VMs and memory.
 
-### Levers (`stack/vm/levers`, run inside the disposable VM)
+### VM functions (`stack/vm/functions`, run inside the disposable VM)
+
+"VM functions" is Michael's name for these (they were called levers until 6 December). It is an expanding list, not a finished set: the four below are the first, and new ones follow the same pattern (a script in `stack/vm/functions` that prints one JSON line, registered with `@tool` in the tool server, results passed through `check_file` and `deliver`).
 
 - `media.py clip`: yt-dlp (with deno for YouTube) cuts a section or the audio. If yt-dlp does not know the site, it falls back to `browser.find_media`.
 - `media.py record-*`:
@@ -72,7 +74,7 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
 
 ### Internet for a task (the broker)
 
-1. A lever that needs the web writes `runtime/signals/leases/<id>.json`.
+1. A function that needs the web writes `runtime/signals/leases/<id>.json`.
 2. `Workstation-Monitor.ps1` sees it. If `wiring.json` has `allow_internet_for_tasks` set, the monitor:
    - starts the disposable VM if it is off,
    - connects it to Docker's `bridge` network,
@@ -155,7 +157,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | clip_video | Functional | 15 s of 1080p with sound in 29 s; MP3 in 14 s; found a video on a page yt-dlp does not know |
 | Recording | Functional | Stream and page recordings started, checked and stopped; page recordings have no sound |
 | read_web_page / inspect_website | Functional | BBC read with 16 items blocked; reports for dailymail.co.uk and neverssl.com (script redirect) |
-| Model choosing levers | Prototype | Qwen 3.5 9B chose `inspect_website` from a plain request and reported correctly (one run) |
+| Model choosing functions | Prototype | Qwen 3.5 9B chose `inspect_website` from a plain request and reported correctly (one run) |
 | Wiring board | Functional | All five plugs Connected; unplugging and plugging back in webui-memory removed and restored the tools, starters and connection |
 | OpenHands to VMs and memory | Prototype | MCP initialize and tools/list work from inside the OpenHands container; not yet used in a real OpenHands task |
 | Health checks and fixes | Functional | All pass; the `fix-search` repair took SearXNG from 0 to 50+ results; the end-to-end test passes in about 28 s |
@@ -176,7 +178,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 ## Next
 
 1. A real OpenHands task that uses a VM and memory through MCP.
-2. More levers in the same style (Michael: "There are SO many things it could do in this genre alone").
+2. More functions in the same style (Michael: "There are SO many things it could do in this genre alone").
 3. A performance graph in the control panel.
 4. A turn-based game the assistant can play, as the first game step.
 5. A clean-PC install test, then mark setup Functional.

@@ -17,7 +17,7 @@ services:
       ENABLE_WEB_SEARCH: "true"
       WEB_SEARCH_ENGINE: "searxng"
       SEARXNG_QUERY_URL: "http://awc-websearch-searxng:8080/search"
-      # VM levers such as clipping a video can take several minutes.
+      # VM functions such as clipping a video can take several minutes.
       AIOHTTP_CLIENT_TIMEOUT: "900"
     env_file:
       - path: ./secrets/webui.env

@@ -1,4 +1,4 @@
-"""AWC VM lever: Firefox with mandatory ad-blocking, read through its accessibility tree.
+"""AWC VM function: Firefox with mandatory ad-blocking, read through its accessibility tree.
 
   browser.py read    URL [--screenshot]   read a page as the accessibility tree (headings, links, text)
   browser.py inspect URL                  open an untrusted site and report what it does

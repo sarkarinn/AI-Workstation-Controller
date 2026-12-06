@@ -10,7 +10,7 @@
                                    "to":  "VMs",
                                    "connected":  true,
                                    "summary":  "VMs: two safe Linux computers for running code, making files, downloading video and checking websites.",
-                                   "instructions":  "You have two Linux VMs: isolated computers that cannot see the user's files. 'persistent' keeps files between chats; 'disposable' is wiped and is for untrusted work. Use run_in_vm to run code, convert files or make documents, and write_vm_file, read_vm_file and list_vm_files for files. Save anything the user should get in outputs/ (it appears in their Documents\\AWC Outputs folder) and tell them the file name. Levers, which switch the disposable VM's internet on for that task only: clip_video for any video or audio link (whole, a clip, or sound only); start_recording, recording_status and stop_recording to record a stream or a web page; read_web_page to read one specific page; inspect_website when the user does not trust a site. If a VM is off, tell the user to switch it on from the AWC tray.",
+                                   "instructions":  "You have two Linux VMs: isolated computers that cannot see the user's files. 'persistent' keeps files between chats; 'disposable' is wiped and is for untrusted work. Use run_in_vm to run code, convert files or make documents, and write_vm_file, read_vm_file and list_vm_files for files. Save anything the user should get in outputs/ (it appears in their Documents\\AWC Outputs folder) and tell them the file name. Functions, which switch the disposable VM's internet on for that task only: clip_video for any video or audio link (whole, a clip, or sound only); start_recording, recording_status and stop_recording to record a stream or a web page; read_web_page to read one specific page; inspect_website when the user does not trust a site. If a VM is off, tell the user to switch it on from the AWC tray.",
                                    "starters":  [
                                                     {
                                                         "title":  "Clip a video",
@@ -74,7 +74,7 @@
                                        "from":  "OpenHands",
                                        "to":  "VMs",
                                        "connected":  true,
-                                       "summary":  "OpenHands can use the AWC VMs and levers as MCP tools.",
+                                       "summary":  "OpenHands can use the AWC VMs and functions as MCP tools.",
                                        "instructions":  "The AWC VMs are available as MCP tools (awc-vm). Use them for untrusted code, downloading video or audio (clip_video), reading web pages (read_web_page) or checking a website (inspect_website). Your own workspace is for the project you are coding. Files saved in the VM's outputs/ folder reach the user's Documents\\AWC Outputs."
                                    },
                   "openhands-memory":  {

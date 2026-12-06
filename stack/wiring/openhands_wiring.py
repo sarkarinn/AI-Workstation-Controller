@@ -20,7 +20,7 @@ ROOT = Path("/oh")
 SETTINGS = ROOT / "settings.json"
 PROFILES = ROOT / "agent-profiles"
 START, END = "[AWC wiring]", "[/AWC wiring]"
-DESCRIPTIONS = {"awc-vm": "AWC VMs and levers (video, recording, web pages, site checks)",
+DESCRIPTIONS = {"awc-vm": "AWC VMs and functions (video, recording, web pages, site checks)",
                 "awc-memory": "AWC long-term memory (Mem0)"}
 
 

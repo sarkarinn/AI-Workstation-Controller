@@ -175,7 +175,7 @@ if (-not (Test-Path -LiteralPath $mem0Path)) {
 $toolsKey = (Get-Content -LiteralPath (Join-Path $secrets 'tools-key.txt') -Raw).Trim()
 $connections = @(
     @{ url = 'http://awc-tool-server:8000'; path = 'vm/openapi.json'; type = 'openapi'; auth_type = 'bearer'; key = $toolsKey
-        config = @{ enable = $true }; info = @{ id = 'awc-vm'; name = 'AWC VMs'; description = 'Two safe Linux VMs and their levers' } },
+        config = @{ enable = $true }; info = @{ id = 'awc-vm'; name = 'AWC VMs'; description = 'Two safe Linux VMs and their functions' } },
     @{ url = 'http://awc-tool-server:8000'; path = 'memory/openapi.json'; type = 'openapi'; auth_type = 'bearer'; key = $toolsKey
         config = @{ enable = $true }; info = @{ id = 'awc-memory'; name = 'AWC memory'; description = 'Long-term memory' } }
 )

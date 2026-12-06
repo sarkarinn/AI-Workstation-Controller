@@ -24,7 +24,7 @@ This is the record of what was decided and built, and why, so the work can be pi
 8. **Clear names.** The containers are `awc-chat-openwebui`, `awc-websearch-searxng`, `awc-tool-server`, `awc-sandbox-keep`, `awc-sandbox-disposable`, `awc-memory-mem0`/`-dashboard`/`-database` (Compose project `awc-memory`, via `stack/memory/mem0.override.yaml`) and `awc-coding-openhands`. Compose service names equal the container names, because Docker Desktop shows service names. Docker was cleaned up (6.7 GB removed) and its WSL VM was capped at 8 GB in `%USERPROFILE%\.wslconfig`.
 9. **Useful VMs.** The image gained pandas, matplotlib, python-docx, openpyxl, python-pptx, reportlab, pandoc, chess and more. Files saved to `outputs/` appear in `Documents\AWC Outputs`, the only Windows folder a VM can see. The robot shows the command being run ("Using a sandbox"), and the tray has **Show sandbox activity** and **Open AWC Outputs folder**.
 10. **Qwen said it had no sandbox** in Open WebUI. The cause was that the AWC tools were not enabled for the model. The fix was to set the model's `meta.toolIds` to `["server:awc-tools"]`, add a system prompt that explains the VMs, and switch to native function calling. A scripted test showed Qwen writing, running and fixing a multi-step job by itself (139 s). One caution: its chat summary once contradicted the report it had just written, so trust the files.
-11. **Michael's next list** (evening): docs, the rename from "sandbox" to "VM", the wiring board, live activity, health checks with fix steps, connecting OpenHands to the VMs and Mem0, a Git commit, a check-only setup mode, and the VM tool levers (clip video, record, browse, inspect site).
+11. **Michael's next list** (evening): docs, the rename from "sandbox" to "VM", the wiring board, live activity, health checks with fix steps, connecting OpenHands to the VMs and Mem0, a Git commit, a check-only setup mode, and the VM tool functions (clip video, record, browse, inspect site).
 
 Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`). Everything below uses the new ones.
 
@@ -35,7 +35,7 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
     - The tray and robot text.
 
     The old containers, image and networks were removed and 3.7 GB of build cache was pruned. The old volume `awc-sandbox-home` is kept as a backup. Honest note: these are locked-down containers, not virtual machines.
-13. **VM levers.**
+13. **VM functions** (first called "levers"; Michael renamed them, and the list is meant to keep growing).
     - The image gained ffmpeg, yt-dlp (with deno for YouTube), Playwright Firefox and the `adblock` engine (adblock-rust) with EasyList, EasyPrivacy, uBlock filters and URLhaus. It is now about 2.7 GB.
     - New tools:
       - `clip_video`: any site, a section or the audio only. It falls back to finding the video on the page.
@@ -45,7 +45,7 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
     - Results are checked before handover (real media, no programs, scripts or archives, sha256), then moved from a hidden staging folder and marked as downloaded from the internet.
     - Tested: 15 s of 1080p with sound in 29 s, an MP3 in 14 s, a BBC page read with 16 items blocked, and reports for dailymail.co.uk and neverssl.com.
     - Recording a page has no sound, because Playwright video carries none.
-14. **Internet only for the task.** Levers ask for an internet lease. The monitor starts the disposable VM, switches its internet on, and switches it off when the last lease ends. It stops a VM it started after 10 idle minutes. This can be switched off on the wiring board. The VM that keeps files never gets internet this way.
+14. **Internet only for the task.** Functions ask for an internet lease. The monitor starts the disposable VM, switches its internet on, and switches it off when the last lease ends. It stops a VM it started after 10 idle minutes. This can be switched off on the wiring board. The VM that keeps files never gets internet this way.
 15. **Tool server v2.0.0.** One registry serves both OpenAPI (for Open WebUI, one document per plug) and MCP (for OpenHands). Every call writes a colour-coded activity event. Port 8765 is on this PC only. OpenHands stores MCP headers encrypted, so its URL carries a separate `mcp-key` in the path.
 16. **Wiring board.**
     - `wiring.json` holds five plugs: Open WebUI to VMs, memory and search, and OpenHands to VMs and memory. Each plug has editable "what the assistant is told" text and, for Open WebUI, starter prompts.
@@ -73,5 +73,5 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
 - Michael has not yet confirmed that tools work in a real Open WebUI chat.
 - OpenHands reaches the MCP tools but has not used them in a real task yet.
 - Watch for a smaller Qwen 4 that fits 8 GB, then test it through the wiring board alongside Qwen 3.5 9B.
-- Michael wants many more levers in the same style; the four built are a start.
+- Michael wants many more functions in the same style; the four built are a start.
 - The clean-PC install is untested. Docker and Ollama are shared by every Windows user, so a second account can verify but cannot do a separate full install.

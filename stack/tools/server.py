@@ -1,6 +1,6 @@
 """AWC tool server: the tools the assistant can use, in two plugs.
 
-  /vm/...       the two Linux VMs (persistent and disposable) and the VM levers
+  /vm/...       the two Linux VMs (persistent and disposable) and the VM functions
   /memory/...   long-term memory in the local Mem0 service
 
 Open WebUI reads /vm/openapi.json and /memory/openapi.json as two separate tool
@@ -58,7 +58,7 @@ MEM0_KEY = secret("mem0-key")
 MCP_KEY = secret("mcp-key")
 
 app = FastAPI(title="AWC tools", version=VERSION,
-              description="Two safe Linux VMs with media, browser and site-inspection levers, and long-term memory.")
+              description="Two safe Linux VMs with media, browser and site-inspection functions, and long-term memory.")
 
 
 def check_key(authorization: str = Header(default="")):
@@ -171,8 +171,8 @@ def release(lease: str):
 RECORDING_LEASES: dict[str, str] = {}
 
 
-def run_lever(script: str, args: list[str], timeout: int) -> dict:
-    command = "python /opt/awc/levers/" + script + " " + " ".join(shlex.quote(a) for a in args)
+def run_vm_function(script: str, args: list[str], timeout: int) -> dict:
+    command = "python /opt/awc/functions/" + script + " " + " ".join(shlex.quote(a) for a in args)
     out = vm("disposable", "/exec", {"command": command, "timeout_seconds": timeout}, timeout=timeout + 20)
     for line in reversed((out.get("stdout") or "").strip().splitlines()):
         if line.startswith("{"):
@@ -185,11 +185,11 @@ def run_lever(script: str, args: list[str], timeout: int) -> dict:
     return {"ok": False, "error": (out.get("stderr") or out.get("stdout") or "No result.")[-800:]}
 
 
-def lever(name: str, script: str, args: list[str], reason: str, minutes: int, timeout: int) -> dict:
+def vm_function(name: str, script: str, args: list[str], reason: str, minutes: int, timeout: int) -> dict:
     lease = internet_for_task(reason, minutes)
     log_activity("vm-disposable", name, reason, "working", "Disposable VM")
     try:
-        result = run_lever(script, args, timeout)
+        result = run_vm_function(script, args, timeout)
     finally:
         release(lease)
         log_activity("internet", "internet off", "Task finished.", "info", "Disposable VM")
@@ -327,7 +327,7 @@ def clip_video(body: ClipVideo):
             args += [flag, value]
     if body.audio_only:
         args += ["--audio-only", "--audio-format", body.audio_format]
-    return lever("clip video", "media.py", args, f"clip video from {body.url}", 15, 840)
+    return vm_function("clip video", "media.py", args, f"clip video from {body.url}", 15, 840)
 
 
 class StartRecording(BaseModel):
@@ -350,7 +350,7 @@ def start_recording(body: StartRecording):
     if body.name:
         args += ["--name", body.name]
     lease = internet_for_task(f"record {body.minutes} min of {url}", body.minutes + 10)
-    result = run_lever("media.py", args, 60)
+    result = run_vm_function("media.py", args, 60)
     if result.get("ok"):
         RECORDING_LEASES[result["job"]] = lease
         log_activity("vm-disposable", "recording", f"{body.minutes} min of {url}", "working", "Disposable VM")
@@ -377,13 +377,13 @@ def finish_recording(job: str, result: dict) -> dict:
 @tool("vm", "record/status", "recording_status", "Check a recording")
 def recording_status(body: RecordingJob):
     """How far a recording has got, or where its finished file was saved."""
-    return finish_recording(body.job, run_lever("media.py", ["record-status", body.job], 30))
+    return finish_recording(body.job, run_vm_function("media.py", ["record-status", body.job], 30))
 
 
 @tool("vm", "record/stop", "stop_recording", "Stop a recording early and save it")
 def stop_recording(body: RecordingJob):
     """Stop a recording now and save what was recorded so far."""
-    return finish_recording(body.job, run_lever("media.py", ["record-stop", body.job], 150))
+    return finish_recording(body.job, run_vm_function("media.py", ["record-stop", body.job], 150))
 
 
 class WebPage(BaseModel):
@@ -399,7 +399,7 @@ def read_web_page(body: WebPage):
     something up on a specific site. For searching the web in general, use web search instead."""
     url = check_web_address(body.url)
     args = ["read", url] + (["--screenshot"] if body.screenshot else [])
-    return lever("read page", "browser.py", args, f"read {url}", 5, 150)
+    return vm_function("read page", "browser.py", args, f"read {url}", 5, 150)
 
 
 class Website(BaseModel):
@@ -414,7 +414,7 @@ def inspect_website(body: Website):
     Documents\\AWC Outputs\\Site reports, then wipes the VM. Tell the user the verdict and the
     reasons in plain words, and say that a clean result is not a guarantee."""
     url = check_web_address(body.url)
-    result = lever("inspect site", "browser.py", ["inspect", url], f"inspect {url}", 5, 200)
+    result = vm_function("inspect site", "browser.py", ["inspect", url], f"inspect {url}", 5, 200)
     if not RECORDING_LEASES:
         try:
             vm("disposable", "/fresh", {}, timeout=30, quiet=True)
@@ -455,7 +455,7 @@ def recall_facts(body: RecallQuery):
 
 # ---------- one OpenAPI document per plug ----------
 
-GROUP_TITLES = {"vm": ("AWC VMs", "Two isolated Linux VMs, and levers for video, recording, web pages and site checks."),
+GROUP_TITLES = {"vm": ("AWC VMs", "Two isolated Linux VMs, and functions for video, recording, web pages and site checks."),
                 "memory": ("AWC memory", "Long-term memory: save and search facts.")}
 
 

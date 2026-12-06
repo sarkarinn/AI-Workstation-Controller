@@ -13,7 +13,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 | Ollama | Runs the AI model (Qwen 3.5 9B) on your graphics card | Windows, port 11434 (this PC only) |
 | Open WebUI | The chat window | http://localhost:3000 |
 | SearXNG | Private web search for the assistant | http://localhost:8080 |
-| AWC tools | Give the assistant the VMs, the VM levers and long-term memory | Docker, port 8765 (this PC only) |
+| AWC tools | Give the assistant the VMs, the VM functions and long-term memory | Docker, port 8765 (this PC only) |
 | VMs | **VM (keeps files)** remembers its work. **Disposable VM** is wiped after use and is for untrusted work. Both have Python, ffmpeg, yt-dlp, pandoc and Firefox | Docker |
 | Mem0 | Long-term memory store and dashboard | http://localhost:3088 |
 | OpenHands | Coding agent, which can use the VMs and memory too | http://localhost:3001 |
@@ -81,7 +81,7 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 | `Test-AWCHealth.ps1` | Health checks and fixes |
 | `Update-AWC.ps1` | Checks for and installs updates, with backup and rollback |
 | `stack/compose.yaml` | The Docker services |
-| `stack/tools`, `stack/vm`, `stack/wiring` | Tool server, VM image and levers, wiring helpers |
+| `stack/tools`, `stack/vm`, `stack/wiring` | Tool server, VM image and functions, wiring helpers |
 | `docs/DEVELOPMENT.md` | How it fits together, for whoever maintains it |
 | `docs/HISTORY-2026-12.md` | What was decided and built in December 2026, and why |
 | `docs/archive/` | The November 2026 development history |

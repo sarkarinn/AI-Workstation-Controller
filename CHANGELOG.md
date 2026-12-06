@@ -3,7 +3,7 @@
 ## 2026-12-06 (evening)
 
 - Renamed "sandbox" to "VM" throughout: tools, tray, robot, containers (`awc-vm-keep`, `awc-vm-disposable`), Compose profile `vm`, `Set-AWCVM.ps1` and `stack/vm`.
-- VM levers: `clip_video` (any site, a section or the audio), recording for up to an hour (`start_recording`, `recording_status`, `stop_recording`), `read_web_page` and `inspect_website` (a site report for sites you don't trust). The VM browser is Firefox with ads and trackers always blocked and accessibility-friendly settings.
+- VM functions, the first of an expanding list: `clip_video` (any site, a section or the audio), recording for up to an hour (`start_recording`, `recording_status`, `stop_recording`), `read_web_page` and `inspect_website` (a site report for sites you don't trust). The VM browser is Firefox with ads and trackers always blocked and accessibility-friendly settings.
 - Internet only for the task: the monitor switches the disposable VM's internet on for a task and off afterwards. Results are checked and marked as downloaded from the internet before they appear in AWC Outputs.
 - Tool server v2.0.0: OpenAPI for Open WebUI and MCP for OpenHands from one tool list, plus an activity feed; listens on 127.0.0.1:8765.
 - Wiring board (`wiring.json`, `Set-AWCWiring.ps1`): five plugs that can be unplugged and plugged back in, editable instructions for each, and starter prompts in Open WebUI. OpenHands is now connected to the VMs and memory.

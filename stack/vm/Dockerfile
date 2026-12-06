@@ -4,7 +4,7 @@
 # files except the AWC Outputs folder, and no internet unless switched on.
 #
 # Preloaded so it can do useful work: documents, charts, spreadsheets and data, plus
-# the "levers" in /opt/awc/levers: clip video from almost any site (yt-dlp, ffmpeg),
+# the "functions" in /opt/awc/functions: clip video from almost any site (yt-dlp, ffmpeg),
 # record a stream or a web page, read a page in Firefox with mandatory ad-blocking,
 # and inspect an untrusted site. Finished files go in workspace/outputs, which is the
 # user's Documents\AWC Outputs folder.
@@ -39,7 +39,7 @@ RUN mkdir -p /opt/awc/filters && cd /opt/awc/filters \
  && date -u +%Y-%m-%d >> fetched.txt
 
 COPY agent.py /opt/awc/agent.py
-COPY levers/ /opt/awc/levers/
+COPY functions/ /opt/awc/functions/
 USER agent
 WORKDIR /home/agent
 ENV PIP_USER=1 PATH=/home/agent/.local/bin:$PATH MPLCONFIGDIR=/tmp/matplotlib HOME=/home/agent

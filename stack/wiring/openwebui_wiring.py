@@ -18,7 +18,7 @@ import urllib.request
 DB = "/app/backend/data/webui.db"
 AWC_IDS = {"vm": "awc-vm", "memory": "awc-memory"}
 OLD_IDS = {"awc-tools"}
-NAMES = {"vm": ("AWC VMs", "Two safe Linux VMs and their levers"),
+NAMES = {"vm": ("AWC VMs", "Two safe Linux VMs and their functions"),
          "memory": ("AWC memory", "Long-term memory")}
 
 

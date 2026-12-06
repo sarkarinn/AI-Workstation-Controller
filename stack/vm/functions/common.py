@@ -1,6 +1,6 @@
-"""Shared helpers for the AWC VM levers.
+"""Shared helpers for the AWC VM functions.
 
-Every lever prints one JSON object as its last line of output, so the tool server can
+Every function prints one JSON object as its last line of output, so the tool server can
 read the result. Finished files are checked before they are handed to the user: they
 are first written to a staging folder, then checked (real file type, media streams,
 no programs or scripts), and only then moved into the AWC Outputs folder.
