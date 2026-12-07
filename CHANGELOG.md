@@ -13,6 +13,7 @@
 - **uBlock Origin** is in every VM Firefox as standard, baked into the image so it survives rebuilds. `inspect_website` still runs without it.
 - **Toolbox search:** **Add a program...** finds a program by name or a few words.
 - **OpenHands long tasks:** reports were not being written because the prompt filled the whole 32K window and the answer was cut off mid tool call. OpenHands now knows the window (28,672 in, 4,096 out), condenses its history at 20,000 tokens, and has a short working rule added to its instructions.
+- **Backups** (`Backup-AWC.ps1`): encrypted restic snapshots of chats, memories, OpenHands, the Persistent VM, AWC Outputs, settings and keys to H:\AWC Backups at each start and before updates, keeping 7 daily, 4 weekly and 6 monthly. Shown on the Health tab.
 - **AWC owns its recipes:** Mem0 now runs from `stack/memory` (no longer from the old AI-Lab folder, with all memories kept), and OpenHands has a recipe for a fresh PC (`stack/openhands/compose.yaml`). The old AI-Lab folder can now be archived.
 - **Sharper robot and a darker, tidier window:** new tray icons drawn at 256 px, dark tabs, buttons and list headers.
 

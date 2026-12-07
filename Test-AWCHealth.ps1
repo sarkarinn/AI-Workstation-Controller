@@ -186,6 +186,19 @@ $tray = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorActi
 if ($tray) { Add-Check 'tray' 'Wiring' 'AWC tray' 'ok' 'Running. It switches the Non-Persistent VM''s internet on for tasks, and off afterwards.' }
 else { Add-Check 'tray' 'Wiring' 'AWC tray' 'warn' 'Not running, so tasks that need internet (clip video, read a page, check a site) will fail.' 'Start the AWC tray.' 'start-tray' }
 
+# Backups (Backup-AWC.ps1 writes runtime\backup-last.json after each run)
+$backupFile = Join-Path $PSScriptRoot 'runtime\backup-last.json'
+if (Test-Path -LiteralPath $backupFile) {
+    try {
+        $b = Get-Content -LiteralPath $backupFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $age = (Get-Date) - [datetime]$b.at
+        $when = if ($age.TotalHours -lt 24) { 'today' } else { '{0:N0} days ago' -f $age.TotalDays }
+        if (-not $b.ok) { Add-Check 'backup' 'Wiring' 'Backups' 'warn' "The last backup ($when) did not finish: $($b.text)" 'Connect the backup disk, then run Backup-AWC.ps1.' }
+        elseif ($age.TotalDays -gt 7) { Add-Check 'backup' 'Wiring' 'Backups' 'warn' "The last backup was $when." 'Connect the backup disk, then run Backup-AWC.ps1.' }
+        else { Add-Check 'backup' 'Wiring' 'Backups' 'ok' "Last backup $when. $($b.text)" }
+    } catch { Add-Check 'backup' 'Wiring' 'Backups' 'warn' 'The backup record could not be read.' }
+} else { Add-Check 'backup' 'Wiring' 'Backups' 'warn' 'No backup has been made yet.' 'Run Backup-AWC.ps1.' }
+
 # ---------- 5. End to end: the model uses a tool ----------
 if ($Full) {
     $keyPath = Join-Path $secrets 'tools-key.txt'

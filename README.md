@@ -70,6 +70,8 @@ Right-click the robot icon:
 - **Persistent VM** and **Non-Persistent VM**: both are off until you choose **Turn on**, or until a task needs the Non-Persistent VM, so they use nothing when idle. A Non-Persistent VM that a task switched on switches itself off about 5 minutes after the task's last step; one you switched on yourself stays on. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
 - **Open AWC Outputs folder**, **Check for updates**, **Open Memory Dashboard**.
 
+**Backups.** Each time AWC starts, and before an update, `Backup-AWC.ps1` saves what could not be downloaded again (chats and settings, memories, OpenHands conversations, the Persistent VM's files, AWC Outputs, `config.json` and the keys) to **H:\AWC Backups**, or to `"backup": { "destination": "..." }` in `config.json`. It uses restic: encrypted snapshots that only store what changed, keeping 7 daily, 4 weekly and 6 monthly (about 20 MB in all to begin with). If the disk is not connected, it skips and the Health tab says so. `.\Backup-AWC.ps1 -Action List` shows the snapshots; `-Action Restore` copies the latest into a new folder in Documents without touching anything live. **Keep a copy of `stack\secrets\backup-password.txt` somewhere safe**: without it the backups cannot be opened.
+
 The robot shows what the assistant is doing: thinking, typing, using a VM, using memory, or switching internet on for a task. It warns you when the assistant needed a VM that is off, and when a request was too long and got cut (the main cause of made-up answers).
 
 ## Safety

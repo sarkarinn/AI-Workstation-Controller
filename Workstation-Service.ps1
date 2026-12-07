@@ -105,6 +105,9 @@ try {
             }
             # Modules that are Windows programs, such as the Image maker.
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Set-AWCModule.ps1') -Action StartPrograms | ForEach-Object { Write-Log $_ }
+            # A backup of chats, memories and settings once everything is up (Backup-AWC.ps1; seconds, light).
+            Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                "`"$(Join-Path $PSScriptRoot 'Backup-AWC.ps1')`"", '-Quiet', '-WaitSeconds', '90')
         } else {
             Invoke-Docker 'start' $webuiContainer
             Invoke-Docker 'start' $searxContainer

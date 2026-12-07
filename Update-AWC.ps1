@@ -127,6 +127,8 @@ if ($changes.Count -and (Ask 'Install the new versions now? Chats and settings a
     Invoke-Docker cp 'awc-chat-openwebui:/tmp/webui-backup.db' (Join-Path $backupDir 'webui.db') | Out-Null
     Invoke-Docker exec awc-chat-openwebui rm -f /tmp/webui-backup.db | Out-Null
     Write-Log "backup written to $backupDir."
+    # And a full snapshot on the backup disk (Backup-AWC.ps1), if it is connected.
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Backup-AWC.ps1') -Quiet | Out-Null
 
     foreach ($change in $changes) { Set-EnvValue $change.Image.Key $change.Digest }
     $services = $changes | ForEach-Object { $_.Image.Service }

@@ -138,6 +138,14 @@ The Persistent VM never gets internet from the broker.
 ### OpenHands context (`stack/wiring/openhands_wiring.py`)
 
 Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not know the window size, so on a long task its prompt reached 32K, the answer had no room and was cut off mid tool call: the agent said "Now I'll create the report" and stopped. In Michael's audit task on 6 December the prompt was 31,599 tokens and the answer 1,169, exactly 32,768 together. The wiring now sets the LLM profile's `max_input_tokens` to 28,672 and `max_output_tokens` to 4,096, matches `num_ctx`/`num_predict`, sets the summarising condenser's `max_tokens` to 20,000, and adds a working rule to the agent's instructions (do it in the same reply; write long files in parts; keep command output short). A 48K window was measured and rejected: about 27% slower, because more of the model moves off the graphics card.
+### Backups (`Backup-AWC.ps1`)
+
+- restic 0.19.1, the official image pinned by digest, run with `--network none`; repository on `H:\AWC Backups` (`config.json` `backup.destination` overrides), password `stack/secrets/backup-password.txt` (made on first run), cache in the Docker volume `awc-backup-cache`.
+- Consistent copies first, into `runtime/backup-staging` (deleted afterwards): Open WebUI's `webui.db` through SQLite's backup call, Mem0's Postgres through `pg_dumpall`, plus `config.json`. Then everything is mounted read-only under `/data` and backed up as host `awc`: Open WebUI's volume (without `cache` and the `webui.before-*.db` copies), Mem0's history, OpenHands' settings volume and `/projects` (volumes found by `docker inspect`, since the running container's volumes are unnamed), `awc-vm-home`, AWC Outputs and `stack/secrets`. Do not add `--one-file-system`: every source is its own mount, and it backed up empty folders.
+- `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune` after each backup. Status goes to `runtime/backup-last.json` (read by the Health tab) and `runtime/backup.log`.
+- Runs hidden 90 s after `Workstation-Service.ps1 Start`, and from `Update-AWC.ps1` before an update. A missing disk is a logged skip, not an error.
+- First run: 3,393 files, 33 MB, 21 MB stored, 7 s; the next snapshot stored 0.6 MB. A restore into a scratch folder gave a `webui.db` that passed `integrity_check` (14 chats) and a complete Mem0 dump.
+
 ### Health (`Test-AWCHealth.ps1`)
 
 - The checks run in order:
@@ -207,6 +215,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | uBlock Origin in the VMs | Functional | Active in every standard Firefox profile, absent for `inspect`; BBC News read through it in 18 s |
 | OpenHands long tasks | Prototype | The condenser now fires at 20K and the audit task runs well past the old 32K wall; a finished report is still to be seen (see HISTORY) |
 | Windows actions | Prototype | Tools listed and wired; the live screen test needs Michael to press Allow himself |
+| Backups | Functional | Two snapshots to H:\AWC Backups (21 MB, then 0.6 MB); a test restore opened cleanly; not yet run from a real start |
 | Modules | Functional | Docs and Image maker added from module files; Windows programs start and stop with AWC |
 
 ## Conventions
@@ -220,7 +229,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 ## Next
 
 1. See a full OpenHands audit end with its report written, then mark long tasks Functional. Remove the dead `project-memory-pilot` MCP server from OpenHands' settings (nothing listens on port 3089, so it fails to connect on every start).
-2. Backups: restic (or Kopia) snapshots of the irreplaceable data (about 100 MB) to an external disk. Proposed, not built; see HISTORY.
+2. A Backups row on the control panel (last backup, a **Back up now** button, restore to a folder).
 3. ntfy notifications and n8n automations as modules.
 4. A smaller Qwen 4 once one fits the 8 GB card with room for 32K context.
 5. More functions in the same style (Michael: "There are SO many things it could do in this genre alone").
