@@ -45,12 +45,29 @@ if (Test-Path -LiteralPath (Join-Path $src 'server\dev.Dockerfile')) {
     $code = $LASTEXITCODE; $ErrorActionPreference = $previous
     if ($code -ge 8) { throw "Copying from $From failed (robocopy code $code)." }
 } else {
-    $git = Get-Command git -ErrorAction SilentlyContinue
-    if (-not $git) { throw 'Git is needed to download Mem0. Install Git for Windows (https://git-scm.com), or run this with -From and a Mem0 folder.' }
-    Say 'Downloading the Mem0 source (github.com/mem0ai/mem0) ...'
-    Invoke-Tool $git.Source @('clone', '--quiet', 'https://github.com/mem0ai/mem0.git', $src)
-    Invoke-Tool $git.Source @('-C', $src, 'checkout', '--quiet', $commit)
-    Invoke-Tool $git.Source @('-C', $src, 'apply', (Join-Path $here 'awc-mem0.patch'))
+    # The pinned commit as a zip from GitHub, so Git does not need to be installed.
+    Say 'Downloading the Mem0 source (github.com/mem0ai/mem0, the tested version) ...'
+    $zip = Join-Path $env:TEMP "awc-mem0-$commit.zip"
+    $unpack = Join-Path $env:TEMP "awc-mem0-$commit"
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/mem0ai/mem0/zip/$commit" -OutFile $zip
+    Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
+    Move-Item -LiteralPath (Get-ChildItem -LiteralPath $unpack -Directory | Select-Object -First 1).FullName -Destination $src
+    Remove-Item -LiteralPath $zip, $unpack -Recurse -Force -ErrorAction SilentlyContinue
+    # AWC's one-line change (also in awc-mem0.patch): let the embedding size follow the model.
+    $main = Join-Path $src 'server\main.py'
+    $text = [IO.File]::ReadAllText($main)
+    $anchor = '"collection_name": POSTGRES_COLLECTION_NAME,'
+    if ($text -notmatch 'MEM0_EMBEDDING_DIMS') {
+        if ($text.IndexOf($anchor) -lt 0) { throw 'The Mem0 source did not look as expected (server\main.py), so AWC''s change could not be applied.' }
+        $i = $text.IndexOf($anchor) + $anchor.Length
+        $indent = '            '
+        $text = $text.Insert($i, "`n$indent" + '"embedding_model_dims": int(os.getenv("MEM0_EMBEDDING_DIMS", "1536")),')
+        [IO.File]::WriteAllText($main, $text, $utf8)
+    }
+    Say 'Mem0 source ready.'
 }
 [System.IO.Directory]::CreateDirectory((Join-Path $src 'server\history')) | Out-Null
 

@@ -31,3 +31,6 @@ stack/image/bin/
 stack/image/models/
 stack/image/downloads/
 stack/image/output/
+
+# restic for Windows, fetched by Backup-AWC.ps1
+tools/restic/

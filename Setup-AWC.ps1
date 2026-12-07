@@ -157,6 +157,32 @@ Write-Host "   Ollama: $ollama"
 if (-not (Test-Path -LiteralPath $configPath)) {
     Write-Host '   No config.json yet: the first launch of Launch-AI-Workstation.vbs creates it.'
 }
+# Ollama's own app starts at sign-in with a 4K window, which silently cuts long prompts (made-up
+# answers). Setting these for the user means every Ollama start uses AWC's settings, not only AWC's.
+$ollamaEnv = @{ OLLAMA_CONTEXT_LENGTH = '32768'; OLLAMA_FLASH_ATTENTION = '1'; OLLAMA_KV_CACHE_TYPE = 'q8_0' }
+$restartOllama = $false
+foreach ($name in $ollamaEnv.Keys) {
+    if ([Environment]::GetEnvironmentVariable($name, 'User') -ne $ollamaEnv[$name]) {
+        [Environment]::SetEnvironmentVariable($name, $ollamaEnv[$name], 'User'); $restartOllama = $true
+    }
+    Set-Item -Path "env:$name" -Value $ollamaEnv[$name]
+}
+if ($restartOllama) {
+    Write-Host '   Set Ollama to a 32K context for this account.'
+    $running = @(Get-Process -Name 'ollama', 'ollama app' -ErrorAction SilentlyContinue)
+    if ($running) {
+        # Restart it so the new window size applies now, not after the next sign-in.
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+        Start-Sleep -Seconds 3
+        Write-Host '   Restarted Ollama with the new settings.'
+    }
+}
+if (-not (Test-Native $ollama @('list')).Ok) {
+    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+    Start-Sleep -Seconds 4
+}
 
 Step 'Creating private keys'
 [System.IO.Directory]::CreateDirectory($secrets) | Out-Null

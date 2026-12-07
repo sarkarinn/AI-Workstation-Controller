@@ -17,5 +17,8 @@
     "docker":  {
                    "searxng_container":  "awc-websearch-searxng",
                    "webui_container":  "awc-chat-openwebui"
+               },
+    "backup":  {
+                   "destination":  "X:\\AWC Backups"
                }
 }

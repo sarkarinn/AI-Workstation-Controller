@@ -1,4 +1,4 @@
-# AI Workstation Controller (AWC)
+﻿# AI Workstation Controller (AWC)
 
 AWC is a Windows tray app that runs a private, local AI assistant on your own PC. It starts and watches the services, shows what the assistant is doing, and gives the assistant two Linux **VMs**: safe computers it can use for running code, making files, downloading video, recording, reading web pages and checking websites you do not trust. Everything runs locally, and nothing needs code or a command line once it is set up.
 
@@ -26,10 +26,18 @@ Optional parts are **modules**: each is one small file in the `modules` folder, 
 
 ## Set up
 
-1. Install [Docker Desktop](https://docs.docker.com/desktop/) and [Ollama](https://ollama.com/download). Start Docker Desktop.
-2. Right-click **Setup-AWC.ps1** and choose **Run with PowerShell**. It checks Docker and Ollama, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts everything, wires the parts together and runs the health checks. It is safe to run again.
-3. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area.
-4. In Open WebUI, create your account. If setup asked you to, press **Repair** on the control panel's Wiring tab afterwards.
+You need Windows 10 or 11, an NVIDIA graphics card with 8 GB (for the model), 16 GB of RAM or more, and about 60 GB free. Git is not needed.
+
+1. Download AWC: on GitHub press **Code**, then **Download ZIP**, and unzip it to a folder of your own (for example `D:\AWC`).
+2. Install [Docker Desktop](https://docs.docker.com/desktop/) (it may ask to install WSL and restart Windows). Start it and wait for "Engine running".
+3. Install [Ollama](https://ollama.com/download).
+4. Right-click **Setup-AWC.ps1** and choose **Run with PowerShell**. It checks Docker and Ollama, sets Ollama to a 32K context, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts Open WebUI, search and the tools, wires them together and runs the health checks. It is safe to run again.
+5. Open http://localhost:3000 and create your account (the first one is the admin).
+6. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area; double-click it for the control panel, and press **Repair** on the Wiring tab.
+7. Optional parts, from the control panel's **Modules** tab with **Install**: Mem0 (memory), OpenHands (coding), Voice, Documents, Image maker. Two need one step by hand afterwards, which the Modules tab also shows:
+   - **Mem0:** open its dashboard (http://localhost:3088), create an API key, save it in a text file and run `.\Setup-AWC.ps1 -Mem0KeyFile <that file>`.
+   - **OpenHands:** open http://localhost:3001 and add an LLM profile named `awc-local-qwen-coding` (model `ollama_chat/qwen3.5:9b`, base URL `http://host.docker.internal:11434`, any API key), then press **Repair** on the Wiring tab. AWC sets its context limits and tools.
+8. Backups: add `"backup": { "destination": "X:\\AWC Backups" }` to `config.json`, with the letter of an external disk (see Daily use).
 
 To check another PC or Windows account first, run `.\Setup-AWC.ps1 -Verify`. It changes nothing and lists what is missing.
 
@@ -70,7 +78,7 @@ Right-click the robot icon:
 - **Persistent VM** and **Non-Persistent VM**: both are off until you choose **Turn on**, or until a task needs the Non-Persistent VM, so they use nothing when idle. A Non-Persistent VM that a task switched on switches itself off about 5 minutes after the task's last step; one you switched on yourself stays on. While off, their other options are greyed out. Each shows whether its internet is on. You can copy a VM's files to `Documents\AWC VM Files`, or erase it.
 - **Open AWC Outputs folder**, **Check for updates**, **Open Memory Dashboard**.
 
-**Backups.** Each time AWC starts, and before an update, `Backup-AWC.ps1` saves what could not be downloaded again (chats and settings, memories, OpenHands conversations, the Persistent VM's files, AWC Outputs, `config.json` and the keys) to **H:\AWC Backups**, or to `"backup": { "destination": "..." }` in `config.json`. It uses restic: encrypted snapshots that only store what changed, keeping 7 daily, 4 weekly and 6 monthly (about 20 MB in all to begin with). If the disk is not connected, it skips and the Health tab says so. `.\Backup-AWC.ps1 -Action List` shows the snapshots; `-Action Restore` copies the latest into a new folder in Documents without touching anything live. **Keep a copy of `stack\secrets\backup-password.txt` somewhere safe**: without it the backups cannot be opened.
+**Backups.** Each time AWC starts, and before an update, `Backup-AWC.ps1` saves what could not be downloaded again (chats and settings, memories, OpenHands conversations, the Persistent VM's files, AWC Outputs, `config.json` and the keys) to the disk set in `config.json` as `"backup": { "destination": "X:\\AWC Backups" }` (nothing is backed up until it is set). It uses restic: encrypted snapshots that only store what changed, keeping 7 daily, 4 weekly and 6 monthly (about 20 MB in all to begin with). If the disk is not connected, it skips and the Health tab says so. `.\Backup-AWC.ps1 -Action List` shows the snapshots; `-Action Restore` copies the latest into a new folder in Documents without touching anything live. **Keep a copy of `stack\secrets\backup-password.txt` somewhere safe**: without it the backups cannot be opened.
 
 The robot shows what the assistant is doing: thinking, typing, using a VM, using memory, or switching internet on for a task. It warns you when the assistant needed a VM that is off, and when a request was too long and got cut (the main cause of made-up answers).
 

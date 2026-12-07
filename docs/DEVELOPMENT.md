@@ -1,4 +1,4 @@
-# AWC development guide
+﻿# AWC development guide
 
 Each fact has one home. User instructions are in the README. The record of decisions is in `docs/HISTORY-2026-12.md`, with older history in `docs/archive/`. This file covers how the parts fit together.
 
@@ -7,25 +7,25 @@ The governing practice follows the Creative Director's directive: accessibility 
 ## How it fits together
 
 ```
-Tray (AI-Workstation-Tray.ps1) ──starts──> Workstation-Service.ps1 ──> Ollama (Windows, 127.0.0.1:11434)
-   │                                                         └──> docker compose (stack/compose.yaml, project "awc")
-   ├──owns──> Workstation-Monitor.ps1 ──writes──> runtime/Workstation-*.json, runtime/host-activity.log
-   │             └─ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
-   ├──loads──> AWC-WindowsActions.ps1 (Allow/Deny window; performs Windows actions)
-   └──hosts──> AWC-ControlPanel.ps1 (Status | Wiring | Live activity | Toolbox | Health | Modules)
-                   ├─ Set-AWCModule.ps1 ──> modules/*.json (list, install, start/stop Windows-program modules)
-                   ├─ Set-AWCWiring.ps1 ──> wiring.json ──> Open WebUI (webui.db) + OpenHands (settings volume)
-                   └─ Test-AWCHealth.ps1
+Tray (AI-Workstation-Tray.ps1) â”€â”€startsâ”€â”€> Workstation-Service.ps1 â”€â”€> Ollama (Windows, 127.0.0.1:11434)
+   â”‚                                                         â””â”€â”€> docker compose (stack/compose.yaml, project "awc")
+   â”œâ”€â”€ownsâ”€â”€> Workstation-Monitor.ps1 â”€â”€writesâ”€â”€> runtime/Workstation-*.json, runtime/host-activity.log
+   â”‚             â””â”€ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
+   â”œâ”€â”€loadsâ”€â”€> AWC-WindowsActions.ps1 (Allow/Deny window; performs Windows actions)
+   â””â”€â”€hostsâ”€â”€> AWC-ControlPanel.ps1 (Status | Wiring | Live activity | Toolbox | Health | Modules)
+                   â”œâ”€ Set-AWCModule.ps1 â”€â”€> modules/*.json (list, install, start/stop Windows-program modules)
+                   â”œâ”€ Set-AWCWiring.ps1 â”€â”€> wiring.json â”€â”€> Open WebUI (webui.db) + OpenHands (settings volume)
+                   â””â”€ Test-AWCHealth.ps1
 
-Open WebUI ──OpenAPI /vm, /memory──┐
-OpenHands  ──MCP /mcp/<key>/<group>┴─> AWC tool server (127.0.0.1:8765 -> :8000)
-                                         ├─ awc-vm-net (internal) ──────> awc-vm-persistent (volume awc-vm-home)
-                                         ├─ awc-vm-nonpersistent-net (internal) ─> awc-vm-nonpersistent (read-only, tmpfs)
-                                         ├─ Mem0 (host.docker.internal:8888)
-                                         └─ runtime/signals: activity.log, vm-needed.json, leases/
-Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
-Open WebUI image button ──> tool server /image/v1 ──(unloads Ollama models)──> sd-server (Windows, 127.0.0.1:8190)
-Tool server /windows/* ──> runtime/signals/windows/<id>.json ──> tray asks Allow/Deny ──> <id>.answer.json
+Open WebUI â”€â”€OpenAPI /vm, /memoryâ”€â”€â”
+OpenHands  â”€â”€MCP /mcp/<key>/<group>â”´â”€> AWC tool server (127.0.0.1:8765 -> :8000)
+                                         â”œâ”€ awc-vm-net (internal) â”€â”€â”€â”€â”€â”€> awc-vm-persistent (volume awc-vm-home)
+                                         â”œâ”€ awc-vm-nonpersistent-net (internal) â”€> awc-vm-nonpersistent (read-only, tmpfs)
+                                         â”œâ”€ Mem0 (host.docker.internal:8888)
+                                         â””â”€ runtime/signals: activity.log, vm-needed.json, leases/
+Open WebUI â”€â”€> SearXNG, Ollama (host.docker.internal:11434), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
+Open WebUI image button â”€â”€> tool server /image/v1 â”€â”€(unloads Ollama models)â”€â”€> sd-server (Windows, 127.0.0.1:8190)
+Tool server /windows/* â”€â”€> runtime/signals/windows/<id>.json â”€â”€> tray asks Allow/Deny â”€â”€> <id>.answer.json
 ```
 
 **About the name.** "VM" is the user-facing name for the two locked-down Linux containers. They were called sandboxes until 6 December 2026, when the rename covered the tools, tray, robot text, compose services, volume and image. Windows 10 Home has no Hyper-V, so they are containers and not virtual machines.
@@ -127,7 +127,7 @@ The Persistent VM never gets internet from the broker.
 
 - **Voice:** `awc-voice-kokoro` (kokoro-fastapi CPU v0.8.1, 4 CPUs, 3 GB cap). The plug `webui-voice` sets `audio.tts.*` to Kokoro and `audio.stt.engine` to "" (Open WebUI's own faster-whisper "base", on the CPU). A sentence takes about 3.7 s; Kokoro's audio was transcribed back exactly in 2.6 s.
 - **Documents:** `awc-docs-docling` (docling-serve-cpu v1.21.0, 4 CPUs, 4 GB cap). The plug `webui-docs` sets `rag.content_extraction_engine` to docling and `rag.docling_server_url`. A Word table came back as a Markdown table in 2 s; a 349 KB PDF with tables in 32 s.
-- **Image maker:** `stack/image/Install-ImageMaker.ps1` downloads stable-diffusion.cpp's Windows CUDA 12 build (it includes Pascal, sm_61) and Z-Image Turbo Q4_K with its Qwen3 4B text encoder (Q4_K_M) and the FLUX VAE, pinned by release tag or revision and checked by SHA-256, into `stack/image` (Git-ignored); stalled downloads resume. sd-server runs with `--offload-to-cpu --steps 8 --cfg-scale 1.0 --weight-residency-ttl 0 --vae-tiling`, so it holds no memory while idle. Without `--vae-tiling` the 1024×1024 decode asked for 7.7 GB on an 8 GB card and took 62 s instead of 13 s. The plug `webui-image` adds the image connection `awc-image` (`images.connections`), turns image generation on and sets the default image model. Ollama's own image generation is macOS-only, so it was not an option.
+- **Image maker:** `stack/image/Install-ImageMaker.ps1` downloads stable-diffusion.cpp's Windows CUDA 12 build (it includes Pascal, sm_61) and Z-Image Turbo Q4_K with its Qwen3 4B text encoder (Q4_K_M) and the FLUX VAE, pinned by release tag or revision and checked by SHA-256, into `stack/image` (Git-ignored); stalled downloads resume. sd-server runs with `--offload-to-cpu --steps 8 --cfg-scale 1.0 --weight-residency-ttl 0 --vae-tiling`, so it holds no memory while idle. Without `--vae-tiling` the 1024Ã—1024 decode asked for 7.7 GB on an 8 GB card and took 62 s instead of 13 s. The plug `webui-image` adds the image connection `awc-image` (`images.connections`), turns image generation on and sets the default image model. Ollama's own image generation is macOS-only, so it was not an option.
 
 ### Windows actions (`AWC-WindowsActions.ps1`, loaded by the tray)
 
@@ -140,9 +140,9 @@ The Persistent VM never gets internet from the broker.
 Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not know the window size, so on a long task its prompt reached 32K, the answer had no room and was cut off mid tool call: the agent said "Now I'll create the report" and stopped. In Michael's audit task on 6 December the prompt was 31,599 tokens and the answer 1,169, exactly 32,768 together. The wiring now sets the LLM profile's `max_input_tokens` to 28,672 and `max_output_tokens` to 4,096, matches `num_ctx`/`num_predict`, sets the summarising condenser's `max_tokens` to 20,000, and adds a working rule to the agent's instructions (do it in the same reply; write long files in parts; keep command output short). A 48K window was measured and rejected: about 27% slower, because more of the model moves off the graphics card.
 ### Backups (`Backup-AWC.ps1`)
 
-- restic 0.19.1, the official image pinned by digest, run with `--network none`; repository on `H:\AWC Backups` (`config.json` `backup.destination` overrides), password `stack/secrets/backup-password.txt` (made on first run), cache in the Docker volume `awc-backup-cache`.
-- Consistent copies first, into `runtime/backup-staging` (deleted afterwards): Open WebUI's `webui.db` through SQLite's backup call, Mem0's Postgres through `pg_dumpall`, plus `config.json`. Then everything is mounted read-only under `/data` and backed up as host `awc`: Open WebUI's volume (without `cache` and the `webui.before-*.db` copies), Mem0's history, OpenHands' settings volume and `/projects` (volumes found by `docker inspect`, since the running container's volumes are unnamed), `awc-vm-home`, AWC Outputs and `stack/secrets`. Do not add `--one-file-system`: every source is its own mount, and it backed up empty folders.
-- `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune` after each backup. Status goes to `runtime/backup-last.json` (read by the Health tab) and `runtime/backup.log`.
+- restic 0.19.1 for Windows, fetched into `tools/restic` (Git-ignored) on first use and checked by SHA-256. It runs natively, not in Docker: Docker Desktop kept a stale mount of the USB backup disk after it slept ("mkdir /run/desktop/mnt/host/h: file exists") and every backup failed until Docker restarted. Repository: `config.json` `backup.destination` (no default, since drive letters differ per PC; H:\AWC Backups on the development PC). Password `stack/secrets/backup-password.txt` (made on first run).
+- Consistent copies first, into `runtime/backup-staging` (deleted afterwards): Open WebUI's `webui.db` through SQLite's backup call, Mem0's Postgres through `pg_dumpall`, plus `config.json`. Docker volumes are copied with tar (through the `awc-tools:1.0` image) into the same staging folder on the AWC disk; then restic backs up the staging folder, `stack/secrets` and AWC Outputs as host `awc`. Copied: Open WebUI's volume (without `cache` and the `webui.before-*.db` copies), Mem0's history, OpenHands' settings volume and `/projects` (volumes found by `docker inspect`, since the running container's volumes are unnamed), `awc-vm-home`, AWC Outputs and `stack/secrets`.
+- `forget --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune` after each backup. Status goes to `runtime/backup-last.json` (read by the Health tab) and `runtime/backup.log`.
 - Runs hidden 90 s after `Workstation-Service.ps1 Start`, and from `Update-AWC.ps1` before an update. A missing disk is a logged skip, not an error.
 - First run: 3,393 files, 33 MB, 21 MB stored, 7 s; the next snapshot stored 0.6 MB. A restore into a scratch folder gave a `webui.db` that passed `integrity_check` (14 chats) and a complete Mem0 dump.
 
@@ -209,7 +209,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | Clean-PC setup | Prototype | `Setup-AWC.ps1` reruns cleanly here; not tried on a fresh Windows install |
 | Tray timer crash | Unresolved | `PipelineStoppedException` seen once in November and not since |
 | Documents (Docling) | Functional | A Word table came back as a Markdown table in 2.1 s; a 349 KB PDF in 32 s; the webui-docs wire test passes |
-| Image maker | Functional | 1024×1024 Z-Image Turbo picture in 77 s through the tool server (61 s drawing, 13 s decoding with VAE tiling, 140 s without); Qwen moved out first and the card empty afterwards |
+| Image maker | Functional | 1024Ã—1024 Z-Image Turbo picture in 77 s through the tool server (61 s drawing, 13 s decoding with VAE tiling, 140 s without); Qwen moved out first and the card empty afterwards |
 | Vision (pictures in chat) | Functional | Qwen 3.5 9B described a drawn test picture correctly in 14.5 s |
 | browse_web_page | Functional | A Wikipedia search typed, submitted and read in 12 s, 8 items blocked |
 | uBlock Origin in the VMs | Functional | Active in every standard Firefox profile, absent for `inspect`; BBC News read through it in 18 s |
