@@ -1,0 +1,18 @@
+{
+    "id": "voice",
+    "name": "Voice",
+    "role": "speech in and out",
+    "about": "Talk to the assistant and hear its answers. Kokoro reads answers aloud (the speaker button in Open WebUI), and the microphone button turns your speech into text with faster-whisper. Both run on the processor, so the graphics card stays free for the model.",
+    "order": 4,
+    "column": "service",
+    "core": false,
+    "size": "about 4.5 GB",
+    "install": { "how": "compose", "file": "stack/compose.yaml", "profile": "voice", "services": ["awc-voice-kokoro"], "plug_in": ["webui-voice"] },
+    "detect": { "container": "awc-voice-kokoro" },
+    "health": { "url": "http://127.0.0.1:8880/v1/audio/voices" },
+    "open": "http://localhost:8880/web/",
+    "after_install": "In Open WebUI, press the speaker button under an answer to hear it, or the microphone to speak. The voice can be changed in Open WebUI under Admin Settings, Audio.",
+    "wires": [
+        { "id": "webui-voice", "from": "webui", "to": "voice" }
+    ]
+}

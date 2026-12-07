@@ -1,0 +1,29 @@
+{
+    "id": "image",
+    "name": "Image maker",
+    "role": "makes pictures",
+    "about": "Makes pictures from a description with Z-Image Turbo, run by stable-diffusion.cpp on the graphics card. The card cannot hold the chat model and the picture model at once, so AWC swaps them: it moves Qwen out while a picture is made, and Qwen comes back by itself on your next message. A picture takes about a minute.",
+    "order": 7,
+    "column": "service",
+    "core": false,
+    "size": "about 7.5 GB",
+    "install": { "how": "script", "script": "stack/image/Install-ImageMaker.ps1", "plug_in": ["webui-image"] },
+    "run": {
+        "exe": "stack/image/bin/sd-server.exe",
+        "dir": "stack/image",
+        "args": ["--listen-ip", "127.0.0.1", "--listen-port", "8190",
+                 "--model-dir", "{root}/stack/image/models",
+                 "--diffusion-model", "{root}/stack/image/models/diffusion_models/z_image_turbo-Q4_K.gguf",
+                 "--llm", "{root}/stack/image/models/text_encoders/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+                 "--vae", "{root}/stack/image/models/vae/ae.safetensors",
+                 "--offload-to-cpu", "--cfg-scale", "1.0", "--steps", "8",
+                 "--weight-residency-ttl", "0", "--vae-tiling"]
+    },
+    "detect": { "file": "stack/image/bin/sd-server.exe" },
+    "health": { "url": "http://127.0.0.1:8190/v1/models" },
+    "open": "http://127.0.0.1:8190/",
+    "after_install": "In Open WebUI, press the Image button under the message box, describe a picture and send it.",
+    "wires": [
+        { "id": "webui-image", "from": "webui", "to": "image" }
+    ]
+}

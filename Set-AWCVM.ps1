@@ -1,4 +1,4 @@
-# AWC VM controls - Windows PowerShell 5.1
+﻿# AWC VM controls - Windows PowerShell 5.1
 # Power, internet on/off, reset to a clean state, or copy a VM workspace to Windows.
 # -VM Persistent (keeps its files, awc-vm-persistent) or Non-Persistent (memory only, wiped, awc-vm-nonpersistent).
 # The VMs are locked-down Docker containers (Windows 10 Home has no Hyper-V). They are off
@@ -8,13 +8,23 @@
 # -Action Rebuild builds the VM image again from stack\vm (after a change to the toolbox list,
 # stack\vm\toolbox.txt) and recreates both VMs from it. Progress goes to runtime\vm-build.log;
 # it prints one JSON line.
+# -Action FindProgram -Query <words> searches the Debian packages the VMs can install (and
+# pypi.org for an exact Python library name), without code: the Toolbox tab's "Add a program".
+# The first search downloads the package list once (about 30 seconds); it is kept for 14 days.
+# -Action AddProgram -Kind apt|pip -Name <package> -About <text> adds a line to the toolbox list.
+# Both print one JSON line.
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('On','Off','InternetOn','InternetOff','Reset','CopyFiles','Status','SetOutputs','Rebuild')]
+    [ValidateSet('On','Off','InternetOn','InternetOff','Reset','CopyFiles','Status','SetOutputs','Rebuild','FindProgram','AddProgram')]
     [string]$Action,
     [ValidateSet('Persistent','Non-Persistent')]
     [string]$VM = 'Persistent',
-    [string]$Destination
+    [string]$Destination,
+    [string]$Query,
+    [ValidateSet('apt','pip')]
+    [string]$Kind = 'apt',
+    [string]$Name,
+    [string]$About
 )
 $ErrorActionPreference = 'Stop'
 # The AWC Outputs folder is chosen in the control panel and kept in the user's AWC_OUTPUTS
@@ -147,6 +157,57 @@ try {
             Write-Log "rebuilt the VM image ($gb GB) in $([int]((Get-Date) - $started).TotalMinutes) min."
             Write-Output (@{ ok = $true; size_gb = $gb; minutes = [int]((Get-Date) - $started).TotalMinutes } | ConvertTo-Json -Compress)
         }
+        'FindProgram' {
+            $words = @(([string]$Query).ToLowerInvariant() -split '[^a-z0-9.+-]+' | Where-Object { $_ })
+            if (-not $words) { throw 'Type a program name or what it should do.' }
+            # The Debian package list, from the VM image itself, so every name found really installs there.
+            $index = Join-Path $runtimeDir 'debian-packages.txt'
+            if (-not (Test-Path -LiteralPath $index) -or (Get-Item -LiteralPath $index).LastWriteTime -lt (Get-Date).AddDays(-14)) {
+                $lines = Invoke-DockerChecked run --rm -u 0 --entrypoint sh awc-vm:1.0 -c 'apt-get update -qq >/dev/null 2>&1 && apt-cache search --names-only .'
+                $lines = @($lines | ForEach-Object { "$_" } | Where-Object { $_ -match '^\S+ - ' })
+                if ($lines.Count -lt 1000) { throw 'The package list did not download. Is the internet working?' }
+                [System.IO.File]::WriteAllLines($index, $lines, (New-Object System.Text.UTF8Encoding($false)))
+            }
+            $listed = @{}
+            foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'stack\vm\toolbox.txt'))) {
+                $parts = $line.Trim() -split '\s+', 3
+                if ($parts.Count -ge 2 -and $parts[0] -in 'apt', 'pip', 'core') { $listed[$parts[1].ToLowerInvariant()] = $true }
+            }
+            $found = @()
+            foreach ($line in [System.IO.File]::ReadLines($index)) {
+                $lower = $line.ToLowerInvariant()
+                $all = $true; foreach ($w in $words) { if (-not $lower.Contains($w)) { $all = $false; break } }
+                if (-not $all) { continue }
+                $pkg, $desc = $line -split ' - ', 2
+                # Exact and name matches first; skip the -dev, -doc, -dbg and library packages that are rarely wanted.
+                $score = 0
+                if ($pkg -eq ($words -join '-')) { $score += 100 }
+                foreach ($w in $words) { if ($pkg.Contains($w)) { $score += 10 } }
+                if ($pkg -match '-(dev|doc|dbg|data|common|l10n.*|locale.*)$' -or $pkg -match '^(lib|golang-|node-|r-cran-|ruby-|php-|librust-|haskell-)') { $score -= 50 }
+                $found += [pscustomobject]@{ kind = 'apt'; name = $pkg; about = $desc; listed = [bool]$listed[$pkg]; score = $score }
+            }
+            $found = @($found | Sort-Object @{ Expression = 'score'; Descending = $true }, @{ Expression = { $_.name.Length } } | Select-Object -First 40)
+            # A Python library with exactly that name on pypi.org.
+            $pipName = $words -join '-'
+            try {
+                $info = Invoke-RestMethod -Uri "https://pypi.org/pypi/$([uri]::EscapeDataString($pipName))/json" -TimeoutSec 8
+                $found = @([pscustomobject]@{ kind = 'pip'; name = [string]$info.info.name; about = [string]$info.info.summary; listed = [bool]$listed[([string]$info.info.name).ToLowerInvariant()]; score = 0 }) + $found
+            } catch { }
+            Write-Output (@{ ok = $true; results = @($found | Select-Object kind, name, about, listed) } | ConvertTo-Json -Depth 4 -Compress)
+        }
+        'AddProgram' {
+            if (-not $Name -or $Name -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$') { throw 'That is not a package name.' }
+            $path = Join-Path $PSScriptRoot 'stack\vm\toolbox.txt'
+            $text = [System.IO.File]::ReadAllText($path) -replace "`r`n", "`n"
+            if ($text -match "(?m)^(apt|pip|core)\s+$([regex]::Escape($Name))(\s|$)") { throw "$Name is already on the list." }
+            $about = ([string]$About -replace '[\r\n]+', ' ').Trim()
+            $line = '{0,-5} {1,-26} {2}' -f $Kind, $Name, $about
+            if ($text -notmatch '(?m)^## Added from the Toolbox tab\s*$') { $text = $text.TrimEnd() + "`n`n## Added from the Toolbox tab`n" }
+            $text = $text.TrimEnd() + "`n" + $line.TrimEnd() + "`n"
+            [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Log "toolbox: added $Kind $Name."
+            Write-Output (@{ ok = $true; line = $line.TrimEnd() } | ConvertTo-Json -Compress)
+        }
         'Status' {
             $running = Invoke-DockerChecked inspect -f '{{.State.Running}}' $container
             $internet = if (Test-Internet) { 'on' } else { 'off' }
@@ -156,7 +217,7 @@ try {
     exit 0
 } catch {
     Write-Log "ERROR ($Action): $($_.Exception.Message)"
-    if ($Action -in @('SetOutputs', 'Rebuild')) { Write-Output (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress); exit 1 }
+    if ($Action -in @('SetOutputs', 'Rebuild', 'FindProgram', 'AddProgram')) { Write-Output (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress); exit 1 }
     Write-Error $_.Exception.Message
     exit 1
 }

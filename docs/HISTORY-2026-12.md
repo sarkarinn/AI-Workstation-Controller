@@ -79,6 +79,20 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
 28. **The Non-Persistent VM switches itself off when the task is done**, about 5 minutes after the last tool call to it (it was 10 minutes after the last internet lease, which looked like it never closed). A VM Michael switched on himself stays on. Tested with a monitor bound to a stand-in process, because Michael had closed the tray for the night.
 29. **VM internet uses the VPN.** The Non-Persistent VM showed the same public address as Windows (a NordVPN server). If the VPN drops, the VMs fall back to the normal connection unless the VPN's kill switch is on.
 30. **Wire colours.** Built-in wires were blue and turned green after a test, which confused Michael. Now colour is health only and a padlock marks built-in wires; built-in wires are green while Ollama answers. All eight wires tested OK after the change.
+
+## 7 December 2026
+
+Michael's list of 15 for the day, then "Finish the list".
+
+31. **One window, modules, tidy-up.** The control panel became one tabbed window. Optional parts became module files (`modules/*.json`) with a Modules tab, so new parts appear on the Wiring board by themselves. Mem0 moved under AWC's names; OpenHands got a recipe for a fresh PC; the toolbox got a search.
+32. **Voice** (Kokoro and Open WebUI's faster-whisper, both on the processor) and **pictures in chat** (Qwen 3.5 9B's vision part: a drawn test picture described correctly in 14.5 s).
+33. **Windows actions** behind an Allow / Deny window. The live screen test is waiting for Michael to press Allow himself: an assistant must not click its own approval.
+34. **Documents: Docling** (`awc-docs-docling`, CPU). Word tables arrive as Markdown tables (2 s); a 349 KB PDF takes 32 s.
+35. **Image maker.** Ollama's image generation is macOS-only, so it is stable-diffusion.cpp's sd-server (Windows CUDA build with Pascal support) and Z-Image Turbo Q4_K, about 6.7 GB on disk. The 8 GB card cannot hold Qwen and the picture model together, so the tool server's image door unloads Ollama first and sd-server lets go of its model when idle. Two snags: sd-server refuses requests not addressed to itself (fixed by sending `Host: 127.0.0.1:8190`), and the full-size decode spilled out of video memory (62 s; `--vae-tiling` brought it to 13 s). A 1024×1024 picture now takes 77 s end to end. Don't make a picture while OpenHands is working: the swap takes its model away mid-task.
+36. **Firefox in the VMs.** `browse_web_page` lets the assistant click and type on a page (Playwright was already there, so nothing new was needed). Michael then asked for **uBlock Origin as standard**. Firefox's enterprise policy was tried first and silently ignored by Playwright's Firefox build; the add-on is now copied into each fresh profile. Checked active in the normal browser and absent in `inspect_website`'s.
+37. **Why OpenHands wrote no reports.** In the 6 December audit the prompt was 31,599 tokens and the answer 1,169: exactly the 32,768 window. The answer was cut off mid tool call ("Now I'll create the comprehensive audit report…") and the run ended. OpenHands now knows the window, condenses at 20,000 tokens, and is told to write long files in parts. 48K was measured and rejected (27% slower). In a rerun the condenser fired as planned and the agent worked past the old wall.
+38. **Backups, proposed (not built).** What cannot be downloaded again is small, about 100 MB: chats and settings (`webui.db` and its vector store), Mem0's database (68 MB), OpenHands' conversations (15 MB), `config.json` and `stack/secrets`, AWC Outputs and the Persistent VM's home. Models (6.1 GB Ollama, 6.7 GB image), Docker images (33.7 GB) and caches can all be fetched again. Recommended: restic (or Kopia) snapshots, deduplicated and encrypted, at each start and before updates, keeping 7 daily, 4 weekly and 6 monthly, under 0.5 GB in total, on an external disk (a copy on the same disk does not survive the disk). A plain zip instead costs about 100 MB per copy. Separately, 7.5 GB of Docker build cache can be reclaimed.
+
 ## Standing rules
 
 - Never run hidden heavy background work on Michael's PC. MLAT training is started and stopped only by him.
@@ -90,7 +104,10 @@ Items 1 to 10 used the old names (`sandbox`, `awc-sandbox-*`, profile `sandbox`)
 ## Still open
 
 - The tray `PipelineStoppedException`, seen once in November and not reproduced since.
-- OpenHands reaches the MCP tools but has not used them in a real task yet.
+- OpenHands reaches the MCP tools but has not used them in a real task yet. Its settings still list a dead MCP server, `project-memory-pilot` (port 3089), which fails on every start.
+- Windows actions: the live screen test waits for Michael to press Allow.
+- Backups are proposed, not built (item 38).
+- ntfy and n8n as modules.
 - Watch for a smaller Qwen 4 that fits 8 GB, then test it through the wiring board alongside Qwen 3.5 9B.
 - Michael wants many more functions in the same style; the four built are a start. He will also add more programs to the toolbox.
 - Kdenlive's and OBS's windows only run on the virtual screen; the assistant drives video edits through melt and records with ffmpeg or the recording function. Flameshot installs but has not been tried on a task.

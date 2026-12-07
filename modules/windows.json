@@ -1,0 +1,17 @@
+{
+    "id": "windows",
+    "name": "Windows PC",
+    "role": "screen, programs, files",
+    "about": "A few things the assistant may do on this PC: look at the screen, open a program from the Start menu, read and write files in Documents, Desktop, Downloads, Pictures and AWC Outputs, and use the clipboard. Every single action shows a window first, and nothing happens until you press Allow. It is part of AWC (the tool server and the tray), so there is nothing to install.",
+    "order": 5,
+    "column": "service",
+    "core": false,
+    "size": "nothing extra",
+    "install": { "how": "" },
+    "detect": { "always": true },
+    "open": "",
+    "wires": [
+        { "id": "webui-windows", "from": "webui", "to": "windows" },
+        { "id": "openhands-windows", "from": "openhands", "to": "windows" }
+    ]
+}

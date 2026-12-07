@@ -1,0 +1,12 @@
+diff --git a/server/main.py b/server/main.py
+index 20059fb..993e60a 100644
+--- a/server/main.py
++++ b/server/main.py
+@@ -128,6 +128,7 @@ DEFAULT_CONFIG = {
+             "user": POSTGRES_USER,
+             "password": POSTGRES_PASSWORD,
+             "collection_name": POSTGRES_COLLECTION_NAME,
++            "embedding_model_dims": int(os.getenv("MEM0_EMBEDDING_DIMS", "1536")),
+         },
+     },
+     "llm": {

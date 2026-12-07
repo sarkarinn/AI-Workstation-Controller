@@ -37,6 +37,16 @@ RUN sed -i 's/\r$//' /usr/local/bin/install-toolbox /usr/local/bin/awc-tools /us
  && chmod 755 /usr/local/bin/install-toolbox /usr/local/bin/awc-tools /usr/local/bin/transcribe \
  && install-toolbox /opt/awc/toolbox.txt
 ENV AWC_WHISPER_MODEL=/opt/awc/models/whisper-base
+# uBlock Origin in every Firefox in the VMs, as standard: a pinned, checksummed copy, baked into
+# the image so it survives every rebuild. Playwright's Firefox ignores enterprise policies, so
+# browser.py puts this file into each fresh Firefox profile. Site inspection leaves it out, to
+# see everything a site really tries to load.
+ARG UBLOCK_URL=https://addons.mozilla.org/firefox/downloads/file/5316374/ublock_origin-1.77.4.xpi
+ARG UBLOCK_SHA256=5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a
+RUN mkdir -p /opt/awc/firefox \
+ && curl -fsSL -o /opt/awc/firefox/ublock_origin.xpi "$UBLOCK_URL" \
+ && echo "$UBLOCK_SHA256  /opt/awc/firefox/ublock_origin.xpi" | sha256sum -c - \
+ && chmod -R a+rX /opt/awc/firefox
 # Ad and tracker filter lists (the same lists uBlock Origin uses) and a known-malware
 # list for site inspection. Rebuilding the image (Update-AWC.ps1) refreshes them.
 ARG LISTS_DATE=unset

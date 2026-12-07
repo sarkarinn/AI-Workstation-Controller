@@ -84,6 +84,7 @@ apt   whois                      who owns a domain
 apt   openssl                    certificates (openssl s_client)
 apt   netcat-openbsd             nc
 core  playwright                 Firefox, driven by Python (ads and trackers always blocked)
+core  ublock-origin              uBlock Origin, built into the VMs' Firefox as standard (cannot be switched off)
 core  beautifulsoup4             read web pages in Python
 pip   python-magic               tell what kind a file really is
 

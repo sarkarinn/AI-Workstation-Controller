@@ -1,0 +1,21 @@
+{
+    "id": "openhands",
+    "name": "OpenHands",
+    "role": "coding agent (app)",
+    "about": "A coding agent that plans and writes code in its own workspace. It can use memory and the VMs too.",
+    "order": 2,
+    "column": "app",
+    "core": false,
+    "size": "about 5.7 GB",
+    "install": { "how": "compose", "file": "stack/openhands/compose.yaml", "services": ["awc-coding-openhands"] },
+    "detect": { "container": "awc-coding-openhands" },
+    "health": { "url": "http://127.0.0.1:3001/health" },
+    "open": "http://localhost:3001",
+    "after_install": "Open http://localhost:3001, add an LLM profile for Ollama (model qwen3.5:9b, base URL http://host.docker.internal:11434), then press Repair on the Wiring tab.",
+    "wires": [
+        { "id": "openhands-ollama", "to": "ollama", "fixed": true, "title": "OpenHands and Ollama",
+          "summary": "OpenHands uses the model to plan and write code." },
+        { "id": "openhands-memory", "to": "mem0" },
+        { "id": "openhands-vm", "to": "vms" }
+    ]
+}

@@ -1,4 +1,4 @@
-# AWC wiring board - Windows PowerShell 5.1
+﻿# AWC wiring board - Windows PowerShell 5.1
 # Plugs modules into each other and tells the model how to use them. wiring.json holds
 # each plug: connected or not, a plain one-line summary, the instructions pushed into
 # the model's prompt, and starter prompts for a new Open WebUI chat.
@@ -12,14 +12,15 @@
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -Text '...'
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -TextFile notes.txt
 #   .\Set-AWCWiring.ps1 -Action SetInternetForTasks -Enabled false
-# Plugs: webui-vm, webui-memory, webui-search, openhands-vm, openhands-memory.
+# Plugs: webui-vm, webui-memory, webui-search, webui-voice, webui-docs, webui-image, webui-windows, openhands-vm, openhands-memory, openhands-windows.
 # Add -Json for machine-readable output (the control panel uses it).
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('Status', 'Apply', 'Repair', 'Connect', 'Disconnect', 'Test', 'SetInstructions', 'SetBasePrompt', 'SetInternetForTasks')]
     [string]$Action,
-    # The last three are built-in wires (the apps and Mem0 use Ollama): they can be tested, not unplugged.
-    [ValidateSet('webui-vm', 'webui-memory', 'webui-search', 'openhands-vm', 'openhands-memory', 'webui-ollama', 'openhands-ollama', 'mem0-ollama', '')]
+    # A plug from wiring.json, or a built-in wire from a module file (modules\*.json), such as
+    # webui-ollama: built-in wires can be tested, not unplugged.
+    [ValidatePattern('^[a-z0-9-]*$')]
     [string]$Plug = '',
     [string]$Text,
     [string]$TextFile,
@@ -131,7 +132,7 @@ function Test-Mcp([string]$Group) {
 
 function Get-ModelPrompt($Wiring) {
     $parts = @($Wiring.base_prompt)
-    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search') {
+    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search', 'webui-windows') {
         $p = $Wiring.plugs.$id
         if ($p.connected -and $p.instructions) { $parts += $p.instructions }
     }
@@ -143,7 +144,7 @@ function Invoke-Apply {
     $plugs = $w.plugs
     $starters = @()
     $summaries = @()
-    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search') {
+    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search', 'webui-windows') {
         if ($plugs.$id.connected) {
             $starters += @($plugs.$id.starters)
             $summaries += $plugs.$id.summary
@@ -153,7 +154,7 @@ function Invoke-Apply {
     $webPayload = [ordered]@{
         model = $w.model; system = (Get-ModelPrompt $w)
         description = $(if ($summaries) { $summaries -join ' ' } else { 'No AWC modules are plugged in.' })
-        plugs = [ordered]@{ vm = [bool]$plugs.'webui-vm'.connected; memory = [bool]$plugs.'webui-memory'.connected; search = [bool]$plugs.'webui-search'.connected }
+        plugs = [ordered]@{ vm = [bool]$plugs.'webui-vm'.connected; memory = [bool]$plugs.'webui-memory'.connected; search = [bool]$plugs.'webui-search'.connected; voice = [bool]$plugs.'webui-voice'.connected; windows = [bool]$plugs.'webui-windows'.connected; docs = [bool]$plugs.'webui-docs'.connected; image = [bool]$plugs.'webui-image'.connected }
         tools_url = 'http://awc-tool-server:8000'; tools_key = (Get-Secret 'tools-key'); starters = @($starters | Where-Object { $_ })
     }
     $web = Invoke-OpenWebUI 'apply' $webPayload
@@ -168,11 +169,12 @@ function Invoke-Apply {
         $results.openwebui | Add-Member -NotePropertyName restarted -NotePropertyValue ($h.Text.Trim() -eq 'healthy') -Force
     }
     $ohParts = @()
-    foreach ($id in 'openhands-vm', 'openhands-memory') { if ($plugs.$id.connected -and $plugs.$id.instructions) { $ohParts += $plugs.$id.instructions } }
+    foreach ($id in 'openhands-vm', 'openhands-memory', 'openhands-windows') { if ($plugs.$id.connected -and $plugs.$id.instructions) { $ohParts += $plugs.$id.instructions } }
     $ohPayload = [ordered]@{
         servers = [ordered]@{
             'awc-vm' = $(if ($plugs.'openhands-vm'.connected) { Get-McpUrl 'vm' } else { $null })
             'awc-memory' = $(if ($plugs.'openhands-memory'.connected) { Get-McpUrl 'memory' } else { $null })
+            'awc-windows' = $(if ($plugs.'openhands-windows'.connected) { Get-McpUrl 'windows' } else { $null })
         }
         suffix = ($ohParts -join "`n`n")
     }
@@ -187,14 +189,15 @@ function Invoke-Apply {
 
 function Get-Status {
     $w = Read-Wiring
-    $ohCheck = Start-OpenHandsCheck @{ servers = [ordered]@{ 'awc-vm' = (Get-McpUrl 'vm'); 'awc-memory' = (Get-McpUrl 'memory') } }
+    $ohCheck = Start-OpenHandsCheck @{ servers = [ordered]@{ 'awc-vm' = (Get-McpUrl 'vm'); 'awc-memory' = (Get-McpUrl 'memory'); 'awc-windows' = (Get-McpUrl 'windows') } }
     $tools = Get-ToolHealth
     $web = Invoke-OpenWebUI 'status' @{ model = $w.model }
     $oh = Receive-OpenHandsCheck $ohCheck
     $ohRunning = Test-Container 'awc-coding-openhands'
     $list = @()
-    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search', 'openhands-vm', 'openhands-memory') {
+    foreach ($id in 'webui-vm', 'webui-memory', 'webui-search', 'webui-voice', 'webui-docs', 'webui-image', 'webui-windows', 'openhands-vm', 'openhands-memory', 'openhands-windows') {
         $p = $w.plugs.$id
+        if (-not $p) { continue }
         $wanted = [bool]$p.connected
         $problems = @()
         $notes = @()
@@ -219,7 +222,47 @@ function Get-Status {
                     if ($wanted) {
                         if (-not $web.memory.connection) { $problems += 'Open WebUI has no connection to the AWC memory tools.' }
                         if (-not $web.memory.on_model) { $problems += "The memory tools are not switched on for $($w.model)." }
-                        if ($tools -and -not $tools.memory) { $problems += 'Mem0 is not answering. Start it with the command in stack\memory\mem0.override.yaml.' }
+                        if ($tools -and -not $tools.memory) { $problems += 'Mem0 is not answering. Start it with: docker compose -f stack\memory\compose.yaml up -d' }
+                    }
+                }
+            }
+            'webui-windows' {
+                if (-not $web) { $problems += 'Open WebUI is not running.' }
+                else {
+                    $present = $web.windows.connection -or $web.windows.on_model
+                    if ($wanted) {
+                        if (-not $web.windows.connection) { $problems += 'Open WebUI has no connection to the AWC Windows tools.' }
+                        if (-not $web.windows.on_model) { $problems += "The Windows tools are not switched on for $($w.model)." }
+                    }
+                }
+            }
+            'webui-image' {
+                if (-not $web) { $problems += 'Open WebUI is not running.' }
+                else {
+                    $present = [bool]$web.image.awc
+                    if ($wanted) {
+                        if (-not $web.image.awc) { $problems += 'Open WebUI''s Image button is not set to use the Image maker.' }
+                        if (-not $web.image.reachable) { $problems += 'The tool server''s image door is not answering. Start AWC, or press Repair.' }
+                    }
+                }
+            }
+            'webui-docs' {
+                if (-not $web) { $problems += 'Open WebUI is not running.' }
+                else {
+                    $present = [bool]$web.docs.awc
+                    if ($wanted) {
+                        if (-not $web.docs.awc) { $problems += 'Open WebUI is not set to read documents with Docling.' }
+                        if (-not $web.docs.reachable) { $problems += 'Docling is not answering. Start AWC, or install Documents on the Modules tab.' }
+                    }
+                }
+            }
+            'webui-voice' {
+                if (-not $web) { $problems += 'Open WebUI is not running.' }
+                else {
+                    $present = [bool]$web.voice.awc
+                    if ($wanted) {
+                        if (-not $web.voice.awc) { $problems += 'Open WebUI is not set to read answers aloud with Kokoro.' }
+                        if (-not $web.voice.reachable) { $problems += 'Kokoro is not answering. Start AWC, or install Voice on the Modules tab.' }
                     }
                 }
             }
@@ -234,8 +277,8 @@ function Get-Status {
                 }
             }
             default {
-                $name = if ($id -eq 'openhands-vm') { 'awc-vm' } else { 'awc-memory' }
-                $group = if ($id -eq 'openhands-vm') { 'vm' } else { 'memory' }
+                $group = $id -replace '^openhands-', ''
+                $name = "awc-$group"
                 if (-not $oh) { $problems += 'OpenHands is not installed.' }
                 else {
                     $s = $oh.$name
@@ -250,8 +293,8 @@ function Get-Status {
                 if (-not $ohRunning) { $notes += 'OpenHands is switched off; it uses this plug when started.' }
             }
         }
-        # Web search goes straight from Open WebUI to SearXNG, so it does not need the tool server.
-        if ($wanted -and -not $tools -and $id -ne 'webui-search') {
+        # Web search and voice go straight from Open WebUI, so they do not need the tool server.
+        if ($wanted -and -not $tools -and $id -notin 'webui-search', 'webui-voice', 'webui-docs') {
             $problems += 'The AWC tool server is not answering. If it was just restarted, wait a moment and press Check again; otherwise press Repair.'
         }
         if (-not $wanted -and $present) { $problems += 'It is unplugged here but still connected.' }
@@ -283,6 +326,17 @@ function Invoke-WireTest([string]$Id) {
             $checks += @{ name = 'Open WebUI can see the memory tools'; url = "$tools/memory/openapi.json"; read = 'openapi' }
             $checks += @{ name = 'Memory answers a search'; url = "$tools/memory/recall"; headers = $bearer; body = @{ query = 'AWC wire test' }; read = 'facts' }
         }
+        'webui-windows' { $checks += @{ name = 'Open WebUI can see the Windows tools'; url = "$tools/windows/openapi.json"; read = 'openapi' } }
+        'openhands-windows' {
+            $container = 'awc-coding-openhands'
+            $checks += @{ name = 'OpenHands can see the Windows tools (MCP)'; url = (Get-McpUrl 'windows'); body = (& $mcp 'windows' 'tools/list' @{}); read = 'mcp_list' }
+        }
+        'webui-image' { $checks += @{ name = 'The Image maker answers through the tool server'; url = "$tools/image/v1/models"; headers = $bearer } }
+        'webui-docs' { $checks += @{ name = 'Docling answers'; url = 'http://awc-docs-docling:5001/health' } }
+        'webui-voice' {
+            $checks += @{ name = 'Kokoro lists its voices'; url = 'http://awc-voice-kokoro:8880/v1/audio/voices' }
+            $checks += @{ name = 'Kokoro reads a sentence aloud'; url = 'http://awc-voice-kokoro:8880/v1/audio/speech'; body = @{ model = 'kokoro'; input = 'AWC wire test.'; voice = 'af_heart' }; read = 'ok'; timeout = 60 }
+        }
         'webui-search' { $checks += @{ name = 'SearXNG returns results'; url = 'http://awc-websearch-searxng:8080/search?q=weather&format=json'; read = 'results' } }
         'webui-ollama' { $checks += @{ name = "Ollama has $($w.model)"; url = 'http://host.docker.internal:11434/api/tags'; read = "model:$($w.model)" } }
         'openhands-vm' {
@@ -302,7 +356,17 @@ function Invoke-WireTest([string]$Id) {
             $container = 'awc-memory-mem0'
             $checks += @{ name = 'Ollama makes a memory-search embedding (all-minilm)'; url = 'http://host.docker.internal:11434/api/embed'; body = @{ model = 'all-minilm:22m'; input = 'AWC wire test' }; read = 'embed' }
         }
-        default { throw "Unknown wire: $Id" }
+        default {
+            # A built-in wire that a module file describes, with its own test: a web address the
+            # app's container must reach (modules\README.md, "test").
+            $spec = $null
+            foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'modules') -Filter '*.json' -ErrorAction SilentlyContinue) {
+                try { foreach ($mw in @((Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).wires)) { if ($mw.id -eq $Id -and $mw.test) { $spec = $mw.test } } } catch { }
+            }
+            if (-not $spec) { throw "Unknown wire: $Id" }
+            $container = [string]$spec.container
+            $checks += @{ name = $(if ($spec.name) { [string]$spec.name } else { "$container reaches $($spec.url)" }); url = [string]$spec.url; read = $(if ($spec.read) { [string]$spec.read } else { 'ok' }) }
+        }
     }
     $started = Get-Date
     if (-not (Test-Container $container)) {
@@ -345,7 +409,7 @@ try {
         }
         { $_ -in 'Connect', 'Disconnect' } {
             if (-not $Plug) { throw 'Name a plug with -Plug.' }
-            if ($Plug -like '*-ollama') { throw 'That wire is built in: the app needs Ollama to think at all. It can be tested, not unplugged.' }
+            if (-not (Read-Wiring).plugs.$Plug) { throw 'That wire is built in: it can be tested, not unplugged.' }
             $w = Read-Wiring
             $w.plugs.$Plug.connected = ($Action -eq 'Connect')
             Save-Wiring $w

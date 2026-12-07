@@ -1,0 +1,14 @@
+{
+    "id": "ollama",
+    "name": "Ollama",
+    "role": "model: {model}",
+    "about": "Runs the language model on this PC's graphics card. Everything else in AWC asks it to think. AWC starts and stops it with the Start and Stop buttons.",
+    "order": 1,
+    "column": "model",
+    "core": true,
+    "size": "about 1 GB, plus 6.6 GB for the qwen3.5:9b model",
+    "install": { "how": "link", "url": "https://ollama.com/download", "note": "Install Ollama for Windows, then run Setup-AWC.ps1 to download the model." },
+    "detect": { "ollama": true },
+    "health": { "url": "http://127.0.0.1:11434/api/version" },
+    "open": ""
+}

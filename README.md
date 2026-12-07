@@ -4,7 +4,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 
 **About the word VM:** the VMs are locked-down Docker containers, not full virtual machines, because Windows 10 Home has no Hyper-V. They are isolated in the ways that matter here: they cannot see your files (except the AWC Outputs folder), cannot see each other, and have no internet unless it is switched on.
 
-**Status (6 December 2026):** Functional on the development PC (Windows 10, GTX 1080 8 GB). A clean-PC install has not been tested yet; `Setup-AWC.ps1 -Verify` checks a PC or Windows account without changing anything.
+**Status (7 December 2026):** Functional on the development PC (Windows 10, GTX 1080 8 GB). A clean-PC install has not been tested yet; `Setup-AWC.ps1 -Verify` checks a PC or Windows account without changing anything.
 
 ## What you get
 
@@ -17,6 +17,12 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 | VMs | **Persistent VM** remembers its work. **Non-Persistent VM** is wiped after use and is for untrusted work. Both have a toolbox that you choose on the control panel's Toolbox tab: LibreOffice, GIMP, Kdenlive and melt, OBS, Flameshot, ffmpeg, yt-dlp, ImageMagick, OCR, PDF and archive tools, offline speech to text, Firefox and more (`awc-tools` lists it inside a VM) | Docker |
 | Mem0 | Long-term memory store and dashboard | http://localhost:3088 |
 | OpenHands | Coding agent, which can use the VMs and memory too | http://localhost:3001 |
+| Windows actions | The assistant can look at your screen, open a program, read and write files in allowed folders, and use the clipboard. Every action shows an **Allow / Deny** window first | Part of AWC |
+| Voice (module) | Kokoro reads answers aloud; Open WebUI's own faster-whisper turns your speech into text. Both on the processor | Docker, port 8880 |
+| Documents (module) | Docling reads PDF, Word, Excel and PowerPoint files added to a chat, keeping tables and headings | Docker, port 5001 |
+| Image maker (module) | Makes pictures with Z-Image Turbo (stable-diffusion.cpp). Qwen steps out of the graphics card while a picture is drawn and comes back on your next message | Windows, port 8190 |
+
+Optional parts are **modules**: each is one small file in the `modules` folder, and the control panel's **Modules** tab shows every module with an **Install** button. A newly installed module appears on the Wiring board with its wires by itself.
 
 ## Set up
 
@@ -38,16 +44,22 @@ Start a new chat in Open WebUI: the starter prompts under the message box show w
 - "Use the VM to make a Word document / a chart / a spreadsheet about ..."
 - "Remember that ...", "What do you remember about my projects?"
 - "Search the web for ..."
+- "Go to *site*, search for *thing* and show me the second page of results" (the VM's Firefox clicks and types like a person)
+- "What's on my screen?", "Open Notepad", "Put this on my clipboard" (each asks you first)
+- Add a PDF or Office file with **+** and ask about it
+- Press the microphone to talk, or the speaker under an answer to hear it
+- Press **Image** under the message box and describe a picture
 
 Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, Screenshots, Site reports). They are checked first: a video must really be a video, and programs or scripts are never handed over. Windows also treats them as downloaded from the internet.
 
 ## The control panel
 
-Right-click the robot and choose **Open control panel**.
+Double-click the robot (or right-click it and choose **Open control panel**). One window opens with tabs: **Status** first, then Wiring, Live activity, Toolbox, Health and Modules. Closing it only hides it; the robot stays in the tray.
 
 - **Wiring.** A board of boxes (Open WebUI, OpenHands, Ollama, Mem0, SearXNG, the VMs) and the wires between them. A wire means one part uses another, and only links that make sense have a wire. A wire's colour only ever shows its health: green working, amber needs repair, red the last test failed, grey not known yet, and dashed means pulled out. A padlock marks the built-in wires (the apps and Mem0 need Ollama), which cannot be pulled out. A legend on the board says the same. Drag from one box to another to plug a dashed wire in. Click a wire to **Test this wire** (a live check from inside the app), **Pull out** (removes the tools, instructions and starter prompts cleanly), or change **What the assistant is told**. The model cannot use memory, search or the VMs by itself: Open WebUI and OpenHands call them for it, which is why those wires start at the apps. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
 - **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card. At the bottom, **Change...** picks the AWC Outputs folder.
-- **Toolbox.** Every program in the VMs, from your list (`stack\vm\toolbox.txt`). **Edit the list...** adds or removes programs; **Rebuild the VMs** builds them again from it (several minutes) and says how big the VM image is now. The theme is open source programs the assistant can drive by command; programs with windows run on a virtual screen.
+- **Modules.** Every part of AWC: what it is, whether it is installed and running, how big it is, and an **Install** button. **How to add a module** explains the module file.
+- **Toolbox.** Every program in the VMs, from your list (`stack\vm\toolbox.txt`). **Add a program...** finds a program by name or by a few words (for example "video editor") and adds it, no code needed. **Edit the list...** adds or removes programs by hand; **Rebuild the VMs** builds them again from it (several minutes) and says how big the VM image is now. The theme is open source programs the assistant can drive by command; programs with windows run on a virtual screen.
 - **Health.** Checks every part in order (Docker, Ollama, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
 
 ## Daily use
@@ -64,7 +76,8 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 
 - The VMs run as an unprivileged user with no extra permissions, limited CPU and memory, and no network except the tool server. The Non-Persistent VM also has a read-only system and keeps everything in memory.
 - Internet for a VM is off by default. Tasks that need it (clip video, record, read a page, check a site) ask the tray to switch the **Non-Persistent VM**'s internet on, and it goes off again when the task ends. You can forbid this on the Wiring tab. The Persistent VM never gets internet unless you switch it on. VM internet goes through Windows, so it uses your VPN when Windows does.
-- The browser in the VMs is Firefox with ads and trackers always blocked (EasyList, EasyPrivacy and uBlock filter lists), and with downloads, notifications, location and WebRTC switched off.
+- The browser in the VMs is Firefox with **uBlock Origin** built in as standard (a pinned, checked copy baked into the VM image and loaded into every fresh Firefox profile, so it survives rebuilds), plus AWC's own network-level blocking with the same filter lists. Downloads, notifications, location and WebRTC are switched off. Only **inspect_website** uses Firefox without uBlock Origin, so it can report everything a site tries to load.
+- **Windows actions** always ask first, in a window where **Deny** is the default and which says no by itself after 2 minutes. Files are limited to AWC Outputs, Documents, Desktop, Downloads and Pictures (change the list with `windows.allowed_folders` in `config.json`); the AWC folder itself is always refused.
 - All web pages and APIs listen on this PC only (127.0.0.1). Keep `config.json` and `stack\secrets` private.
 
 ## Files
@@ -77,7 +90,10 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 | `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, toolbox, health |
 | `Workstation-Service.ps1` | Starts and stops Ollama and the Docker stack |
 | `Workstation-Monitor.ps1` | Health, activity, context warnings, internet for tasks, and marking new outputs |
-| `Set-AWCVM.ps1` | VM power, internet, reset and file copy |
+| `Set-AWCVM.ps1` | VM power, internet, reset, file copy, rebuild and program search |
+| `Set-AWCModule.ps1`, `modules/` | The modules: list, install, start and stop (see `modules/README.md`) |
+| `AWC-WindowsActions.ps1` | The Allow/Deny window and the Windows actions it performs |
+| `stack/memory`, `stack/openhands`, `stack/image` | Install recipes for Mem0, OpenHands and the Image maker |
 | `Set-AWCWiring.ps1`, `wiring.json` | The wiring board and its settings |
 | `Test-AWCHealth.ps1` | Health checks and fixes |
 | `Update-AWC.ps1` | Checks for and installs updates, with backup and rollback |

@@ -1,4 +1,4 @@
-# AI Workstation Service v0.8.0-dev - Windows PowerShell 5.1
+﻿# AI Workstation Service v0.8.0-dev - Windows PowerShell 5.1
 # Start and Stop commands; configured using config.json.
 # Controller-launched Ollama writes diagnostic output for inference activity monitoring.
 param(
@@ -93,6 +93,18 @@ try {
     if ($Action -eq 'Start') {
         if ($useCompose) {
             Invoke-Compose @('up', '-d')
+            # Modules installed from the Modules tab that start with AWC, such as Voice.
+            # Each module file whose Compose service sits behind a profile (so plain 'up' skips it)
+            # and is not left off on purpose is started here, if it has been installed.
+            $optionalContainers = foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'modules') -Filter '*.json' -ErrorAction SilentlyContinue) {
+                try { $m = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json; if ($m.install.profile -and $m.install.start -ne $false -and $m.detect.container) { [string]$m.detect.container } } catch { }
+            }
+            foreach ($optional in @($optionalContainers)) {
+                $exists = & docker ps -a -q -f "name=^$optional$" 2>$null
+                if ($exists) { Invoke-Docker 'start' $optional }
+            }
+            # Modules that are Windows programs, such as the Image maker.
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Set-AWCModule.ps1') -Action StartPrograms | ForEach-Object { Write-Log $_ }
         } else {
             Invoke-Docker 'start' $webuiContainer
             Invoke-Docker 'start' $searxContainer
@@ -110,8 +122,13 @@ try {
         Write-Log 'Workstation started; Open WebUI opened.'
     } else {
         if ($useCompose) {
-            # Include the on-demand VMs so nothing is left running.
-            Invoke-Compose @('--profile', 'vm', 'stop')
+            # Include the on-demand VMs and every module's profile, so nothing is left running.
+            $profiles = @('vm')
+            foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'modules') -Filter '*.json' -ErrorAction SilentlyContinue) {
+                try { $m = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json; if ($m.install.profile) { $profiles += [string]$m.install.profile } } catch { }
+            }
+            $profileArgs = @($profiles | Select-Object -Unique | ForEach-Object { '--profile'; $_ })
+            Invoke-Compose ($profileArgs + @('stop'))
         } else {
             Invoke-Docker 'stop' $webuiContainer
             Invoke-Docker 'stop' $searxContainer
@@ -119,6 +136,7 @@ try {
         $processes = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
             Where-Object { $_.ExecutablePath -eq $ollamaExe })
         foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Set-AWCModule.ps1') -Action StopPrograms
         Write-Log 'Stopped configured containers and Ollama.'
     }
     exit 0

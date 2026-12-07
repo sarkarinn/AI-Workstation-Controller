@@ -1,0 +1,23 @@
+# AWC OpenHands: the coding agent (OpenHands Agent Canvas), on http://localhost:3001 only.
+# Installed from the Modules tab of the AWC window, or:
+#   .\Set-AWCModule.ps1 -Action Install -Id openhands
+# Its settings and LLM profiles live in the awc-openhands-home volume. Its workspace is
+# AWC_OPENHANDS_WORKSPACE (a Windows folder), or stack\openhands\workspace if that is not set.
+name: awc-openhands
+
+services:
+  awc-coding-openhands:
+    image: ghcr.io/openhands/agent-canvas:1.35.0
+    container_name: awc-coding-openhands
+    ports:
+      - "127.0.0.1:3001:8000"
+    environment:
+      AGENT_CANVAS_ALLOW_LAN_SESSION_KEY: "true"
+    volumes:
+      - awc-openhands-home:/home/openhands/.openhands
+      - awc-openhands-projects:/projects
+      - ${AWC_OPENHANDS_WORKSPACE:-./workspace}:/home/openhands/workspace/awc-experiments
+
+volumes:
+  awc-openhands-home:
+  awc-openhands-projects:

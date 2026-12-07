@@ -1,0 +1,14 @@
+{
+    "id": "searxng",
+    "name": "SearXNG",
+    "role": "web search",
+    "about": "Private web search. Open WebUI uses it when the assistant needs to look something up.",
+    "order": 1,
+    "column": "service",
+    "core": false,
+    "size": "about 300 MB",
+    "install": { "how": "compose", "file": "stack/compose.yaml", "services": ["awc-websearch-searxng"], "volumes": ["searxng-data"] },
+    "detect": { "container": "awc-websearch-searxng" },
+    "health": { "url": "http://127.0.0.1:8080/" },
+    "open": "http://localhost:8080"
+}

@@ -1,4 +1,4 @@
-# AWC health checks - Windows PowerShell 5.1
+﻿# AWC health checks - Windows PowerShell 5.1
 # Checks every part of AWC in the order it depends on, and says in plain words how to
 # fix anything that is wrong. Nothing is changed unless you ask for a fix.
 #
@@ -29,7 +29,7 @@ $model = if ($wiring.model) { $wiring.model } else { 'qwen3.5:9b' }
 $ollamaPort = if ($config.ollama.port) { [int]$config.ollama.port } else { 11434 }
 $ollamaUrl = "http://127.0.0.1:$ollamaPort"
 $webuiPort = if ($config.interface.webui_port) { [int]$config.interface.webui_port } else { 3000 }
-$memoryCommand = 'docker compose -p awc-memory -f E:\AI-Lab-Setup\mem0-dashboard-pilot\server\docker-compose.yaml -f stack\memory\mem0.override.yaml up -d --no-build'
+$memoryCommand = 'docker compose -f stack\memory\compose.yaml up -d'
 
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
     $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'

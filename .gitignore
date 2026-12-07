@@ -22,3 +22,12 @@ runtime/
 
 stack/secrets/
 /docs/archive/SESSION-HANDOVER-2026-11.md
+
+# Module installs: third-party source, local settings and workspaces
+stack/memory/mem0-src/
+stack/memory/.env
+stack/openhands/workspace/
+stack/image/bin/
+stack/image/models/
+stack/image/downloads/
+stack/image/output/

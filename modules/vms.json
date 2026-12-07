@@ -1,0 +1,14 @@
+{
+    "id": "vms",
+    "name": "VMs",
+    "role": "two Linux computers",
+    "role2": "for code and files",
+    "about": "Two Linux computers for the assistant: the Persistent VM keeps its files, the Non-Persistent VM is wiped and is for untrusted work. They have the toolbox on the Toolbox tab.",
+    "order": 3,
+    "column": "service",
+    "core": false,
+    "size": "about 5.3 GB",
+    "install": { "how": "compose", "file": "stack/compose.yaml", "profile": "vm", "services": ["awc-vm-persistent", "awc-vm-nonpersistent"], "build": true, "start": false },
+    "detect": { "image": "awc-vm:1.0" },
+    "open": ""
+}

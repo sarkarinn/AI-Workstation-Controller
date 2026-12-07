@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-07
+
+- **One window.** The control panel opens as one window with tabs (Status, Wiring, Live activity, Toolbox, Health, Modules); double-clicking the robot opens it, and closing it only hides it.
+- **Modules.** Optional parts are now one small file each in `modules/` (`Set-AWCModule.ps1`, the **Modules** tab with an **Install** button). A new module appears on the Wiring board with its wires by itself. Modules can be Compose services or Windows programs that start and stop with AWC.
+- **Voice (module):** Kokoro reads answers aloud and Open WebUI's own faster-whisper turns speech into text, both on the processor.
+- **Documents (module):** Docling reads PDF, Word, Excel and PowerPoint files added to a chat, keeping tables and headings.
+- **Image maker (module):** stable-diffusion.cpp with Z-Image Turbo, behind Open WebUI's **Image** button. Qwen steps out of the graphics card while a picture is drawn (about 77 s at 1024×1024) and comes back on the next message. Downloads are pinned and checked by SHA-256.
+- **Pictures in chat:** Qwen 3.5 9B can now read images added to a chat.
+- **Windows actions:** the assistant can look at the screen, open a program, read and write files in allowed folders and use the clipboard, each behind an **Allow / Deny** window that says no by itself after 2 minutes.
+- **browse_web_page:** the VM's Firefox can click, type, press keys and scroll like a person, up to 10 steps.
+- **uBlock Origin** is in every VM Firefox as standard, baked into the image so it survives rebuilds. `inspect_website` still runs without it.
+- **Toolbox search:** **Add a program...** finds a program by name or a few words.
+- **OpenHands long tasks:** reports were not being written because the prompt filled the whole 32K window and the answer was cut off mid tool call. OpenHands now knows the window (28,672 in, 4,096 out), condenses its history at 20,000 tokens, and has a short working rule added to its instructions.
+- **AWC owns its recipes:** Mem0 now runs from `stack/memory` (no longer from the old AI-Lab folder, with all memories kept), and OpenHands has a recipe for a fresh PC (`stack/openhands/compose.yaml`). The old AI-Lab folder can now be archived.
+- **Sharper robot and a darker, tidier window:** new tray icons drawn at 256 px, dark tabs, buttons and list headers.
+
 ## 2026-12-06 (late night)
 
 - **The toolbox is your list.** `stack/vm/toolbox.txt` lists every program in the VMs; the control panel's new **Toolbox** tab shows it, edits it and rebuilds the VMs from it (`Set-AWCVM.ps1 -Action Rebuild`). `awc-tools` in a VM prints the same list.

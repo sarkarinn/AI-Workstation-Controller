@@ -8,6 +8,12 @@ volume mounted at /oh (no network).
 'apply' adds or removes the AWC MCP servers in OpenHands' settings and active agent
 profile, and keeps AWC's instructions between markers in the system message suffix, so
 anything the user wrote there is kept. A backup of each changed file is written first.
+
+It also keeps the agent inside Qwen's 32K window. Ollama's window holds the prompt and the
+answer together, and OpenHands did not know the size, so on long tasks the prompt grew to 32K,
+the answer had no room left and was cut off mid tool call: the agent said "Now I'll write the
+report" and stopped. AWC tells OpenHands the real input limit and has it summarise older steps
+at 20K, which leaves room for a long answer, and adds a short working rule about long files.
 """
 import json
 import os
@@ -19,9 +25,18 @@ from pathlib import Path
 ROOT = Path("/oh")
 SETTINGS = ROOT / "settings.json"
 PROFILES = ROOT / "agent-profiles"
+LLM_PROFILES = ROOT / "profiles"
+CONTEXT = 32768          # Ollama num_ctx for qwen3.5:9b (prompt and answer together)
+ANSWER = 4096            # num_predict: the longest single answer
+CONDENSE_AT = 20000      # summarise older steps once the prompt passes this
+HABITS = ("Working rules: every reply either calls a tool or finishes the task; never end a reply by saying "
+          "what you will do next, do it in the same reply. Write a long file (a report) in parts: create it with "
+          "the first section, then add each further section with a separate edit, each under about 150 lines. "
+          "Keep command output short (head, tail, grep) so the conversation does not fill up.")
 START, END = "[AWC wiring]", "[/AWC wiring]"
 DESCRIPTIONS = {"awc-vm": "AWC VMs and functions (video, recording, web pages, site checks)",
-                "awc-memory": "AWC long-term memory (Mem0)"}
+                "awc-memory": "AWC long-term memory (Mem0)",
+                "awc-windows": "AWC Windows actions (screen, programs, files, clipboard), each asked first"}
 
 
 def load(path: Path):
@@ -48,6 +63,35 @@ def with_suffix(old, text):
     if not text:
         return old or None
     return (old + "\n\n" if old else "") + f"{START}\n{text}\n{END}"
+
+
+def suffix_text(args):
+    text = args.get("suffix", "")
+    return (text + "\n\n" + HABITS) if text else HABITS
+
+
+def fit_llm(llm):
+    """Tell OpenHands how big the window really is, and match Ollama's own settings."""
+    if not llm.get("model", "").startswith("ollama"):
+        return
+    llm["max_input_tokens"] = CONTEXT - ANSWER
+    llm["max_output_tokens"] = ANSWER
+    body = llm.setdefault("litellm_extra_body", {}) or {}
+    opts = body.setdefault("options", {})
+    opts["num_ctx"], opts["num_predict"] = CONTEXT, ANSWER
+    body.setdefault("think", False)
+    llm["litellm_extra_body"] = body
+
+
+def fit_context(holder):
+    """holder: agent_settings or an agent profile. Summarise older steps before the window fills."""
+    cond = holder.get("condenser")
+    if isinstance(cond, dict) and cond.get("condenser_kind", "llm_summarizing") == "llm_summarizing":
+        if not cond.get("max_tokens") or cond["max_tokens"] > CONDENSE_AT:
+            cond["max_tokens"] = CONDENSE_AT
+        cond["enabled"] = True
+    if isinstance(holder.get("llm"), dict):
+        fit_llm(holder["llm"])
 
 
 def active_profile(settings):
@@ -90,7 +134,8 @@ def apply(args):
             mcp.pop(name, None)
     agent["mcp_config"] = mcp
     ctx = agent.setdefault("agent_context", {})
-    ctx["system_message_suffix"] = with_suffix(ctx.get("system_message_suffix"), args.get("suffix", ""))
+    ctx["system_message_suffix"] = with_suffix(ctx.get("system_message_suffix"), suffix_text(args))
+    fit_context(agent)
     if json.dumps(settings, sort_keys=True) != before:
         save(SETTINGS, settings)
         changed = True
@@ -102,9 +147,19 @@ def apply(args):
             refs = [r for r in refs if r not in args["servers"]]
             refs += [n for n, u in args["servers"].items() if u]
             profile["mcp_server_refs"] = refs
-        profile["system_message_suffix"] = with_suffix(profile.get("system_message_suffix"), args.get("suffix", ""))
+        profile["system_message_suffix"] = with_suffix(profile.get("system_message_suffix"), suffix_text(args))
+        fit_context(profile)
         if json.dumps(profile, sort_keys=True) != profile_before:
             save(f, profile)
+            changed = True
+    # The LLM profile the agent runs on (settings "active_profile") gets the real input limit too.
+    llm_file = LLM_PROFILES / f"{settings.get('active_profile')}.json"
+    if settings.get("active_profile") and llm_file.exists():
+        llm = load(llm_file)
+        llm_before = json.dumps(llm, sort_keys=True)
+        fit_llm(llm)
+        if json.dumps(llm, sort_keys=True) != llm_before:
+            save(llm_file, llm)
             changed = True
     print(json.dumps({"ok": True, "changed": changed, "profile": profile.get("name") if profile else None,
                       "servers": [n for n, u in args["servers"].items() if u], "at": time.strftime("%H:%M:%S")}))

@@ -2,6 +2,7 @@
 
   /vm/...       the two Linux VMs (Persistent and Non-Persistent) and the VM functions
   /memory/...   long-term memory in the local Mem0 service
+  /windows/...  a few actions on the user's Windows PC, each one asked first in the AWC tray
 
 Open WebUI reads /vm/openapi.json and /memory/openapi.json as two separate tool
 servers, so each can be plugged in or out on the AWC wiring board. OpenHands reaches
@@ -18,6 +19,7 @@ import os
 import secrets as pysecrets
 import shlex
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
@@ -417,6 +419,33 @@ def read_web_page(body: WebPage):
     return vm_function("read page", "browser.py", args, f"read {url}", 5, 150)
 
 
+class BrowseStep(BaseModel):
+    click: Optional[str] = Field(default=None, description="Words on a link or button to click, for example 'Next page'.")
+    type: Optional[str] = Field(default=None, description="Text to type into a box.")
+    into: Optional[str] = Field(default=None, description="With type: the box's label or placeholder, for example 'Search'. Empty means the first box.")
+    press: Optional[str] = Field(default=None, description="A key to press, for example 'Enter'.")
+    scroll: Optional[Literal["down", "up"]] = None
+    wait: Optional[float] = Field(default=None, description="Seconds to wait (at most 15).")
+
+
+class BrowseJob(BaseModel):
+    url: str = Field(description="The web address to start on.")
+    steps: list[BrowseStep] = Field(default_factory=list, max_length=10,
+                                    description="Up to 10 steps, done in order, like a person using the site.")
+    screenshot: bool = Field(default=False, description="Also save a picture of the last page to AWC Outputs\\Screenshots.")
+
+
+@tool("vm", "browse_web_page", "browse_web_page", "Use a web page in the VM's Firefox: click, type, press keys")
+def browse_web_page(body: BrowseJob):
+    """Open a page in Firefox inside the Non-Persistent VM (ads and trackers always blocked) and use it
+    like a person: click links or buttons by their words, type into a box, press Enter, scroll. Returns
+    what each step did and the last page as an accessibility tree. Use read_web_page first to see a
+    page's links and boxes, then this to search a site, go to the next page, or open a menu."""
+    url = check_web_address(body.url)
+    steps = [{k: v for k, v in s.model_dump().items() if v not in (None, "")} for s in body.steps]
+    args = ["browse", url, "--steps", json.dumps(steps)] + (["--screenshot"] if body.screenshot else [])
+    return vm_function("browse page", "browser.py", args, f"browse {url}", 5, 200)
+
 class Website(BaseModel):
     url: str = Field(description="The web address the user does not trust.")
 
@@ -468,10 +497,148 @@ def recall_facts(body: RecallQuery):
     return {"facts": facts}
 
 
+# ---------- Windows: a few actions on the user's PC, each one asked first ----------
+# The tool server cannot touch Windows. It writes the request to /signals/windows, and the AWC
+# tray shows "The assistant asks to: ..." with Allow and Deny. Only after Allow does the tray do
+# it and write the answer back (AWC-WindowsActions.ps1). Every action asks; nothing is remembered.
+
+WINDOWS = SIGNALS / "windows"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434")
+AWC_MODEL = os.environ.get("AWC_MODEL", "qwen3.5:9b")
+
+
+def ask_windows(action: str, args: dict, what: str) -> dict:
+    WINDOWS.mkdir(exist_ok=True)
+    rid = f"{int(time.time() * 1000)}-{pysecrets.token_hex(3)}"
+    write_atomic(WINDOWS / f"{rid}.json", {"id": rid, "action": action, "args": args, "source": SOURCE.get(), "at": now_utc()})
+    log_activity("windows", "asked", what, "working", "Windows")
+    answer_file = WINDOWS / f"{rid}.answer.json"
+    deadline = time.time() + 130
+    while time.time() < deadline and not answer_file.exists():
+        time.sleep(0.4)
+    if not answer_file.exists():
+        try:
+            (WINDOWS / f"{rid}.json").unlink()
+        except OSError:
+            pass
+        log_activity("windows", "not answered", what, "warning", "Windows")
+        raise HTTPException(status_code=408, detail=(
+            "The user did not answer the AWC request on their screen (or the AWC tray is not running). "
+            "Tell them what you wanted to do and ask them to try again."))
+    answer = json.loads(answer_file.read_text(encoding="utf-8-sig") or "{}")
+    answer["_id"] = rid
+    try:
+        answer_file.unlink()
+    except OSError:
+        pass
+    if answer.get("denied"):
+        log_activity("windows", "denied", what, "warning", "Windows")
+        raise HTTPException(status_code=403, detail="The user said no. Do not ask again for the same thing unless they ask you to.")
+    if not answer.get("ok"):
+        log_activity("windows", "failed", f"{what}: {answer.get('error', '')}", "error", "Windows")
+        raise HTTPException(status_code=400, detail=answer.get("error") or "It did not work.")
+    log_activity("windows", "done", what, "done", "Windows")
+    return answer
+
+
+def public(answer: dict) -> dict:
+    return {k: v for k, v in answer.items() if not k.startswith("_")}
+
+
+class ScreenQuestion(BaseModel):
+    question: str = Field(default="Describe what is on the screen.", max_length=500,
+                          description="What to find out from the picture of the screen.")
+    save: bool = Field(default=False, description="Also save the picture in the user's AWC Outputs\\Screenshots folder.")
+    all_screens: bool = Field(default=False, description="Every screen at once (smaller detail). Normally only the screen the mouse is on.")
+
+
+@tool("windows", "screen", "look_at_screen", "Look at the user's Windows screen (asks the user first)")
+def look_at_screen(body: ScreenQuestion):
+    """Take a picture of the user's Windows screen (the one their mouse is on) and answer a question about it.
+    The user is asked first and can say no. Use it when the user asks about something on their
+    screen, or to check what happened after open_program."""
+    answer = ask_windows("screenshot", {"question": body.question, "save": body.save, "all_screens": body.all_screens}, "look at the screen")
+    rid = answer["_id"]
+    try:
+        import base64
+        image = base64.b64encode((WINDOWS / answer.get("model_image", f"{rid}.jpg")).read_bytes()).decode()
+        reply = call(OLLAMA_URL + "/api/chat", {"model": AWC_MODEL, "stream": False, "think": False,
+                                                 "messages": [{"role": "user", "content": body.question, "images": [image]}]},
+                     timeout=300)
+        seen = (reply.get("message") or {}).get("content", "").strip()
+    finally:
+        for name in (f"{rid}.png", f"{rid}.jpg"):
+            try:
+                (WINDOWS / name).unlink()
+            except OSError:
+                pass
+    out = {"answer": seen, "screen": f"{answer.get('width')}x{answer.get('height')}"}
+    if answer.get("saved"):
+        out["saved_to"] = answer["saved"]
+    return out
+
+
+class ProgramName(BaseModel):
+    name: str = Field(min_length=1, max_length=100, description="The program's name as in the Start menu, for example 'Notepad' or 'GIMP'.")
+
+
+@tool("windows", "open", "open_program", "Open a program on the user's PC (asks the user first)")
+def open_program(body: ProgramName):
+    """Open a program from the user's Start menu, by name. The user is asked first."""
+    return public(ask_windows("open_app", {"name": body.name}, f"open {body.name}"))
+
+
+class WindowsPath(BaseModel):
+    path: str = Field(min_length=1, max_length=400, description=(
+        "A Windows path inside the folders the user allows (AWC Outputs, Documents, Desktop, Downloads, Pictures), "
+        "for example C:\\Users\\name\\Documents\\notes.txt. A relative path starts in AWC Outputs."))
+
+
+@tool("windows", "list", "list_windows_folder", "List a folder on the user's PC (asks the user first)")
+def list_windows_folder(body: WindowsPath):
+    """List the files in a folder on the user's PC, inside the allowed folders. The user is asked first."""
+    return public(ask_windows("list_folder", {"path": body.path}, f"list {body.path}"))
+
+
+@tool("windows", "read", "read_windows_file", "Read a text file on the user's PC (asks the user first)")
+def read_windows_file(body: WindowsPath):
+    """Read a text file (up to 200 KB) on the user's PC, inside the allowed folders. The user is asked first."""
+    return public(ask_windows("read_file", {"path": body.path}, f"read {body.path}"))
+
+
+class WindowsWrite(BaseModel):
+    path: str = Field(min_length=1, max_length=400, description=WindowsPath.model_fields["path"].description)
+    text: str = Field(max_length=500_000, description="The whole text of the file.")
+    overwrite: bool = Field(default=False, description="Replace the file if it exists. Only when the user asked for that.")
+
+
+@tool("windows", "write", "write_windows_file", "Write a text file on the user's PC (asks the user first)")
+def write_windows_file(body: WindowsWrite):
+    """Write a text file on the user's PC, inside the allowed folders. The user is asked first.
+    For documents, spreadsheets and pictures, make them in a VM and save them in outputs/ instead."""
+    return public(ask_windows("write_file", {"path": body.path, "text": body.text, "overwrite": body.overwrite}, f"write {body.path}"))
+
+
+@tool("windows", "clipboard/read", "read_clipboard", "Read the text on the user's clipboard (asks the user first)")
+def read_clipboard(body: Optional[Nothing] = None):
+    """Read the text the user has copied. The user is asked first."""
+    return public(ask_windows("read_clipboard", {}, "read the clipboard"))
+
+
+class ClipboardText(BaseModel):
+    text: str = Field(min_length=1, max_length=100_000, description="The text to put on the clipboard.")
+
+
+@tool("windows", "clipboard/write", "write_clipboard", "Put text on the user's clipboard (asks the user first)")
+def write_clipboard(body: ClipboardText):
+    """Put text on the user's clipboard so they can paste it anywhere. The user is asked first."""
+    return public(ask_windows("write_clipboard", {"text": body.text}, "put text on the clipboard"))
+
 # ---------- one OpenAPI document per plug ----------
 
 GROUP_TITLES = {"vm": ("AWC VMs", "Two isolated Linux VMs, and functions for video, recording, web pages and site checks."),
-                "memory": ("AWC memory", "Long-term memory: save and search facts.")}
+                "memory": ("AWC memory", "Long-term memory: save and search facts."),
+                "windows": ("AWC Windows", "A few actions on the user's Windows PC: look at the screen, open a program, files in allowed folders, the clipboard. Each one asks the user first.")}
 
 
 def group_spec(group: str) -> dict:
@@ -490,6 +657,11 @@ def vm_spec():
 @app.get("/memory/openapi.json", include_in_schema=False)
 def memory_spec():
     return group_spec("memory")
+
+
+@app.get("/windows/openapi.json", include_in_schema=False)
+def windows_spec():
+    return group_spec("windows")
 
 
 # ---------- MCP (streamable HTTP, JSON responses) for OpenHands ----------
@@ -562,6 +734,71 @@ def mcp_get(group: str, key: str = ""):
 @app.delete("/mcp/{key}/{group}", include_in_schema=False)
 def mcp_delete(group: str, key: str = ""):
     return Response(status_code=204)
+
+
+# ---------- image maker (model swap) ----------
+# The graphics card (8 GB) cannot hold the chat model and the picture model at once. Open WebUI's
+# image button calls this OpenAI-style endpoint; it moves every model out of Ollama, waits until
+# the card is free, then has stable-diffusion.cpp (sd-server, a Windows program started with AWC)
+# make the picture. sd-server lets go of its model as soon as it is idle, and Ollama loads Qwen
+# again by itself on the next chat message. One picture at a time.
+IMAGE_URL = os.environ.get("IMAGE_URL", "http://host.docker.internal:8190")
+IMAGE_MODEL = "z-image-turbo"
+IMAGE_LOCK = threading.Lock()
+# sd-server only answers requests addressed to itself on this PC (it guards against DNS
+# rebinding), so the tool server names it that way when it calls in from Docker.
+IMAGE_HOST = {"Host": f"127.0.0.1:{urlparse(IMAGE_URL).port or 8190}"}
+
+
+def free_graphics_card():
+    try:
+        loaded = call(OLLAMA_URL + "/api/ps", timeout=10).get("models") or []
+    except HTTPException:
+        return  # Ollama is not running, so it holds nothing
+    for m in loaded:
+        try:
+            call(OLLAMA_URL + "/api/generate", {"model": m.get("name"), "keep_alive": 0}, timeout=60)
+        except HTTPException:
+            pass
+    for _ in range(60):
+        try:
+            if not (call(OLLAMA_URL + "/api/ps", timeout=10).get("models") or []):
+                return
+        except HTTPException:
+            return
+        time.sleep(0.5)
+
+
+@app.get("/image/v1/models", include_in_schema=False, dependencies=[Depends(check_key)])
+def image_models():
+    call(IMAGE_URL + "/v1/models", headers=IMAGE_HOST, timeout=10)  # 503 when the Image maker is not running
+    return {"object": "list", "data": [{"id": IMAGE_MODEL, "object": "model", "owned_by": "awc"}]}
+
+
+@app.post("/image/v1/images/generations", include_in_schema=False, dependencies=[Depends(check_key)])
+def image_generations(body: dict):
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Describe the picture.")
+    payload = {"prompt": prompt[:4000], "n": max(1, min(int(body.get("n") or 1), 4)),
+               "response_format": "b64_json"}
+    size = str(body.get("size") or "")
+    if "x" in size:
+        payload["size"] = size
+    if not IMAGE_LOCK.acquire(timeout=900):
+        raise HTTPException(status_code=429, detail="Another picture is still being made. Try again in a minute.")
+    try:
+        log_activity("image", "making a picture", prompt[:200], "working", "Image maker")
+        started = time.time()
+        free_graphics_card()
+        result = call(IMAGE_URL + "/v1/images/generations", payload, headers=IMAGE_HOST, timeout=900)
+        log_activity("image", "picture made", f"{time.time() - started:.0f} s: {prompt[:160]}", "done", "Image maker")
+        return result
+    except HTTPException as e:
+        log_activity("image", "picture failed", str(e.detail)[:300], "error", "Image maker")
+        raise
+    finally:
+        IMAGE_LOCK.release()
 
 
 DNS_POOL = ThreadPoolExecutor(max_workers=4)

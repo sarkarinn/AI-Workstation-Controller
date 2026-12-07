@@ -1,0 +1,18 @@
+{
+    "id": "docs",
+    "name": "Documents",
+    "role": "PDF and Office reading",
+    "about": "Reads PDF, Word, Excel and PowerPoint files you add to an Open WebUI chat with Docling, keeping tables, headings and layout, and reading scanned pages too. It runs on the processor.",
+    "order": 6,
+    "column": "service",
+    "core": false,
+    "size": "about 5 GB",
+    "install": { "how": "compose", "file": "stack/compose.yaml", "profile": "docs", "services": ["awc-docs-docling"], "plug_in": ["webui-docs"] },
+    "detect": { "container": "awc-docs-docling" },
+    "health": { "url": "http://127.0.0.1:5001/health" },
+    "open": "",
+    "after_install": "In Open WebUI, add a PDF or Office file to a chat with the + button and ask about it.",
+    "wires": [
+        { "id": "webui-docs", "from": "webui", "to": "docs" }
+    ]
+}

@@ -1,0 +1,22 @@
+{
+    "id": "webui",
+    "name": "Open WebUI",
+    "role": "chat (app)",
+    "about": "The chat window in your browser. It sends your messages to the model and calls memory, web search and the VMs for it.",
+    "order": 1,
+    "column": "app",
+    "core": true,
+    "size": "about 4 GB",
+    "install": { "how": "compose", "file": "stack/compose.yaml", "services": ["awc-chat-openwebui", "awc-tool-server"], "build": true, "volumes": ["open-webui"] },
+    "detect": { "container": "awc-chat-openwebui" },
+    "health": { "url": "http://127.0.0.1:3000/api/config" },
+    "open": "http://localhost:3000",
+    "after_install": "Open http://localhost:3000 and create your account (the first one is the admin), then press Repair on the Wiring tab.",
+    "wires": [
+        { "id": "webui-ollama", "to": "ollama", "fixed": true, "title": "Open WebUI and Ollama",
+          "summary": "Open WebUI sends your chats to the model, and the model's answers come back to the chat." },
+        { "id": "webui-memory", "to": "mem0" },
+        { "id": "webui-search", "to": "searxng" },
+        { "id": "webui-vm", "to": "vms" }
+    ]
+}

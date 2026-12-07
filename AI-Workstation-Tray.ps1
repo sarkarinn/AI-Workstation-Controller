@@ -1,4 +1,5 @@
-# AI Workstation Tray v0.8.2-dev resizable mascot window - minimalist status window; Windows PowerShell 5.1
+﻿# AI Workstation Tray - the robot in the notification area and its one window (Status, Wiring,
+# Live activity, Toolbox, Health). Windows PowerShell 5.1.
 # UI is never blocked by HTTP or Docker checks.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -19,6 +20,10 @@ public static class AIWorkstationTaskbar
 {
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 
 
@@ -157,7 +162,12 @@ $script:ownsInstance = $false
 try { $script:ownsInstance = $script:instanceMutex.WaitOne(0, $false) }
 catch [System.Threading.AbandonedMutexException] { $script:ownsInstance = $true }
 if (-not $script:ownsInstance) {
-    [System.Windows.Forms.MessageBox]::Show('An AI Workstation tray controller is already running. Exit it before launching this test build.', 'AI Workstation') | Out-Null
+    # Already running: ask the running robot to show its window (it checks every 200 ms), then leave.
+    $showRequest = Join-Path $runtimeDir 'signals\show-window.json'
+    try {
+        [System.IO.Directory]::CreateDirectory((Split-Path $showRequest)) | Out-Null
+        [System.IO.File]::WriteAllText($showRequest, '{"tab":"Status"}')
+    } catch { }
     $script:instanceMutex.Dispose()
     exit 0
 }
@@ -226,19 +236,26 @@ $openItem = $menu.Items.Add('Open WebUI')
 $startItem = $menu.Items.Add('Start AI Workstation')
 $stopItem = $menu.Items.Add('Stop AI Workstation')
 [void]$menu.Items.Add('-')
-$statusItem = $menu.Items.Add('Show status')
-# The control panel: wiring board, live activity and health checks, in its own window.
+$statusItem = $menu.Items.Add('Open AWC window (or double-click the robot)')
+# The control panel's tabs (Wiring, Live activity, Toolbox, Health) live in the robot's window,
+# after Status. AWC-ControlPanel.ps1 is loaded into its own module once the window exists, so
+# its names cannot clash with the tray's. Open-ControlPanel shows the window on a given tab.
 $panelScript = Join-Path $root 'AWC-ControlPanel.ps1'
-function Open-ControlPanel([string]$Tab = 'Wiring') {
-    try {
-        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $panelScript + '" -Tab ' + $Tab) -ErrorAction Stop
-    } catch {
-        Write-TrayError -ErrorRecord $_
+$script:panelModule = $null
+function Open-ControlPanel([string]$Tab = 'Status') {
+    Update-View
+    $form.Show(); if ($form.WindowState -eq 'Minimized') { $form.WindowState = 'Normal' }
+    # The launcher starts this process hidden, and Windows applies that to the first ShowWindow
+    # call, so show it explicitly as well (SW_SHOW), then bring it to the front.
+    [void][AIWorkstationTaskbar]::ShowWindow($form.Handle, 5)
+    [void][AIWorkstationTaskbar]::SetForegroundWindow($form.Handle)
+    $form.Activate()
+    if ($Tab -eq 'Status') { $mainTabs.SelectedTab = $statusPage }
+    if ($script:panelModule) {
+        try {
+            & $script:panelModule { param($t) Start-AWCPanel; if ($t -ne 'Status') { Select-AWCPanelTab $t } } $Tab
+        } catch { Write-TrayError -ErrorRecord $_ }
     }
-}
-if (Test-Path -LiteralPath $panelScript) {
-    $panelItem = $menu.Items.Add('Open control panel (wiring, live activity, health)')
-    $panelItem.add_Click({ Open-ControlPanel 'Wiring' })
 }
 Add-MemoryDashboardMenuItem $menu $settings.mem0
 # Updates run in a visible window that explains each step and asks before installing.
@@ -268,7 +285,7 @@ $uiRed = [System.Drawing.Color]::FromArgb(224, 126, 126)
 
 $form = New-Object System.Windows.Forms.Form
 $form.Icon = $script:mascotIcons['Offline']
-$form.Text = 'AI Workstation Status'
+$form.Text = 'AI Workstation'
 $optionalServices = @()
 foreach ($item in @(
     @{ Key='OpenHands'; Name='OpenHands'; Config=$settings.openhands },
@@ -490,64 +507,110 @@ function Update-OptionalServices([datetime]$Now) {
         }
     }
 }
-$form.ClientSize = New-Object System.Drawing.Size(420, (324 + $optionalHeight))
+# One window for everything: the Status tab (below), then the control panel's tabs (Wiring,
+# Live activity, Toolbox, Health), which AWC-ControlPanel.ps1 adds when the tray starts.
+$form.ClientSize = New-Object System.Drawing.Size(1000, 760)
 $form.StartPosition = 'CenterScreen'
 # Resizable, with the original compact dimensions as the minimum.
 $form.FormBorderStyle = 'Sizable'
 $form.MaximizeBox = $true
-$form.MinimumSize = New-Object System.Drawing.Size(436, (363 + $optionalHeight))
+$form.MinimumSize = New-Object System.Drawing.Size(780, (420 + $optionalHeight))
 $form.BackColor = $uiBg
 $form.ForeColor = $uiText
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+# The window's tabs. Outside high contrast mode a small TabControl subclass paints the whole tab
+# strip in the charcoal theme (the stock control leaves a white strip and frame); the chosen tab is
+# lit and underlined in blue.
+if (-not ('AWCDarkTabs' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System.Drawing;
+using System.Windows.Forms;
+public class AWCDarkTabs : TabControl {
+    public Color Strip = Color.FromArgb(40, 43, 47), Page = Color.FromArgb(53, 57, 62), Accent = Color.FromArgb(130, 180, 236);
+    public Color Ink = Color.FromArgb(238, 240, 242), Muted = Color.FromArgb(185, 192, 200);
+    public AWCDarkTabs() {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        SizeMode = TabSizeMode.Fixed; ItemSize = new Size(118, 32);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        using (var b = new SolidBrush(Page)) e.Graphics.FillRectangle(b, ClientRectangle);
+        using (var b = new SolidBrush(Strip)) e.Graphics.FillRectangle(b, 0, 0, Width, ItemSize.Height + 2);
+        for (int i = 0; i < TabCount; i++) {
+            Rectangle r = GetTabRect(i); bool on = i == SelectedIndex;
+            using (var b = new SolidBrush(on ? Page : Strip)) e.Graphics.FillRectangle(b, r);
+            if (on) using (var b = new SolidBrush(Accent)) e.Graphics.FillRectangle(b, r.X, r.Bottom - 3, r.Width, 3);
+            TextRenderer.DrawText(e.Graphics, TabPages[i].Text, Font, r, on ? Ink : Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        if (Focused && SelectedIndex >= 0) {
+            Rectangle f = GetTabRect(SelectedIndex); f.Inflate(-4, -5);
+            ControlPaint.DrawFocusRectangle(e.Graphics, f, Ink, Page);
+        }
+    }
+}
+'@
+}
+$mainTabs = if ([System.Windows.Forms.SystemInformation]::HighContrast) { New-Object System.Windows.Forms.TabControl } else { New-Object AWCDarkTabs }
+$mainTabs.Dock = 'Fill'
+$mainTabs.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+$form.Controls.Add($mainTabs)
+$statusPage = New-Object System.Windows.Forms.TabPage('Status')
+$statusPage.BackColor = $uiBg; $statusPage.ForeColor = $uiText
+$statusPage.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+[void]$mainTabs.TabPages.Add($statusPage)
+# The status content keeps a readable width, centred on the page.
+$statusBox = New-Object System.Windows.Forms.Panel
+$statusBox.BackColor = $uiBg
+$statusPage.Controls.Add($statusBox)
 
 $heading = New-Object System.Windows.Forms.Label
 $heading.Text = 'AI Workstation'
 $heading.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
 $heading.Location = New-Object System.Drawing.Point(18, 15)
 $heading.Size = New-Object System.Drawing.Size(280, 28)
-$form.Controls.Add($heading)
+$statusBox.Controls.Add($heading)
 
 $overall = New-Object System.Windows.Forms.Label
 $overall.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
 $overall.Location = New-Object System.Drawing.Point(300, 17)
 $overall.Size = New-Object System.Drawing.Size(102, 25)
 $overall.ForeColor = $uiMuted
-$form.Controls.Add($overall)
+$statusBox.Controls.Add($overall)
 
 $mascot = New-Object System.Windows.Forms.PictureBox
 $mascot.Location = New-Object System.Drawing.Point(20, 51)
 $mascot.Size = New-Object System.Drawing.Size(64, 64)
 $mascot.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-$form.Controls.Add($mascot)
+$statusBox.Controls.Add($mascot)
 
 $mascotTitle = New-Object System.Windows.Forms.Label
 $mascotTitle.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
 $mascotTitle.Location = New-Object System.Drawing.Point(99, 61)
 $mascotTitle.Size = New-Object System.Drawing.Size(295, 25)
-$form.Controls.Add($mascotTitle)
+$statusBox.Controls.Add($mascotTitle)
 
 $mascotSubtitle = New-Object System.Windows.Forms.Label
 $mascotSubtitle.ForeColor = $uiMuted
 $mascotSubtitle.Location = New-Object System.Drawing.Point(100, 88)
 $mascotSubtitle.Size = New-Object System.Drawing.Size(295, 34)
-$form.Controls.Add($mascotSubtitle)
+$statusBox.Controls.Add($mascotSubtitle)
 
 $separator = New-Object System.Windows.Forms.Panel
 $separator.BackColor = [System.Drawing.Color]::FromArgb(88, 94, 101)
 $separator.Location = New-Object System.Drawing.Point(18, 124)
 $separator.Size = New-Object System.Drawing.Size(384, 1)
-$form.Controls.Add($separator)
+$statusBox.Controls.Add($separator)
 
 $serviceHeading = New-Object System.Windows.Forms.Label
 $portHeading = New-Object System.Windows.Forms.Label
 $statusHeading = New-Object System.Windows.Forms.Label
 $serviceHeading.Text = 'Services'
-$portHeading.Text = 'Port number'
+$portHeading.Text = 'Port'
 $statusHeading.Text = 'Verified status'
 $statusHeading.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
 foreach ($label in @($serviceHeading, $portHeading, $statusHeading)) {
     $label.ForeColor = $uiMuted
-    $form.Controls.Add($label)
+    $statusBox.Controls.Add($label)
 }
 $serviceHeading.Size = New-Object System.Drawing.Size(155, 22)
 $portHeading.Size = New-Object System.Drawing.Size(77, 22)
@@ -567,7 +630,7 @@ for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $dot.Location = New-Object System.Drawing.Point(22, ($y + 8))
     $dot.Size = New-Object System.Drawing.Size(9, 9)
     $dot.BackColor = $uiMuted
-    $form.Controls.Add($dot)
+    $statusBox.Controls.Add($dot)
 
     $nameLabel = New-Object System.Windows.Forms.Label
     $nameLabel.Text = $info.Name
@@ -575,7 +638,7 @@ for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $nameLabel.AccessibleDescription = [string]$y
     $nameLabel.Location = New-Object System.Drawing.Point(42, $y)
     $nameLabel.Size = New-Object System.Drawing.Size(155, 25)
-    $form.Controls.Add($nameLabel)
+    $statusBox.Controls.Add($nameLabel)
 
     $portLabel = New-Object System.Windows.Forms.Label
     $portLabel.Text = [string]$info.Port
@@ -584,13 +647,13 @@ for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $portLabel.ForeColor = $uiMuted
     $portLabel.Location = New-Object System.Drawing.Point(207, $y)
     $portLabel.Size = New-Object System.Drawing.Size(68, 25)
-    $form.Controls.Add($portLabel)
+    $statusBox.Controls.Add($portLabel)
 
     $valueLabel = New-Object System.Windows.Forms.Label
     $valueLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
     $valueLabel.Location = New-Object System.Drawing.Point(284, $y)
     $valueLabel.Size = New-Object System.Drawing.Size(115, 25)
-    $form.Controls.Add($valueLabel)
+    $statusBox.Controls.Add($valueLabel)
     $serviceRows[$info.Key] = @{ Dot=$dot; Value=$valueLabel }
 }
 
@@ -599,23 +662,23 @@ $activity.ForeColor = $uiMuted
 $activity.Location = New-Object System.Drawing.Point(19, 232)
 $activity.Size = New-Object System.Drawing.Size(382, 26)
 $activity.AutoEllipsis = $true
-$form.Controls.Add($activity)
+$statusBox.Controls.Add($activity)
 
 $openButton = New-Object System.Windows.Forms.Button
 $openButton.Text = 'Open WebUI'
 $openButton.Location = New-Object System.Drawing.Point(18, 261)
 $openButton.Size = New-Object System.Drawing.Size(128, 29)
-$form.Controls.Add($openButton)
+$statusBox.Controls.Add($openButton)
 $startButton = New-Object System.Windows.Forms.Button
 $startButton.Text = 'Start'
 $startButton.Location = New-Object System.Drawing.Point(158, 261)
 $startButton.Size = New-Object System.Drawing.Size(110, 29)
-$form.Controls.Add($startButton)
+$statusBox.Controls.Add($startButton)
 $stopButton = New-Object System.Windows.Forms.Button
 $stopButton.Text = 'Stop'
 $stopButton.Location = New-Object System.Drawing.Point(280, 261)
 $stopButton.Size = New-Object System.Drawing.Size(121, 29)
-$form.Controls.Add($stopButton)
+$statusBox.Controls.Add($stopButton)
 foreach ($button in @($openButton, $startButton, $stopButton)) {
     $button.BackColor = $uiPanel
     $button.ForeColor = $uiText
@@ -629,7 +692,7 @@ $progressPanel = New-Object System.Windows.Forms.Panel
 $progressPanel.Location = New-Object System.Drawing.Point(18, 261)
 $progressPanel.Size = New-Object System.Drawing.Size(384, 49)
 $progressPanel.Visible = $false
-$form.Controls.Add($progressPanel)
+$statusBox.Controls.Add($progressPanel)
 
 $progressLabel = New-Object System.Windows.Forms.Label
 $progressLabel.Location = New-Object System.Drawing.Point(0, 0)
@@ -708,56 +771,50 @@ function Update-StatusLayout {
     if ($script:layoutInProgress) { return }
     $script:layoutInProgress = $true
     try {
-        $w = $form.ClientSize.Width
-        $h = $form.ClientSize.Height
+        $boxWidth = [math]::Min(600, [math]::Max(420, $statusPage.ClientSize.Width - 24))
+        $statusBox.SetBounds([int](($statusPage.ClientSize.Width - $boxWidth) / 2), 0, $boxWidth, $statusPage.ClientSize.Height)
+        $w = $statusBox.ClientSize.Width
+        $h = $statusBox.ClientSize.Height
         $extra = if ($script:operationLayoutVisible) { 58 } else { 0 }
-        $baseHeight = 324 + $extra + $optionalHeight
-        $growth = [math]::Max(0, $h - $baseHeight)
+        $baseHeight = 289 + $extra + $optionalHeight
+        # Extra height goes to the robot (up to 256 pixels) and its captions; the rest stays below.
+        $growth = [math]::Min(444, [math]::Max(0, $h - $baseHeight))
         $right = $w - 18
         $contentWidth = $w - 36
 
-        $heading.Width = [math]::Max(100, $w - 150)
-        $overall.Left = $w - 120
+        # The window title already says "AI Workstation" and the caption under the robot gives the
+        # overall state, so the old heading row stays hidden and the content starts 35 pixels higher.
+        $heading.Visible = $false; $overall.Visible = $false
         $separator.Width = $contentWidth
 
-        # At compact size, mascot is 64x64; grow up to native 128x128
-        # while leaving the service rows, messages and buttons readable.
-        $mascotSize = [int][math]::Min(128, 64 + [math]::Floor($growth / 2))
+        # At compact size the robot is 64x64 with its captions beside it; with more room it grows up
+        # to 256x256 with the captions centred below, and any height left over is split above and
+        # below so the whole status sits in the middle of the page.
+        $mascotSize = [int][math]::Min(256, 64 + [math]::Floor($growth / 2))
         $mascot.Size = New-Object System.Drawing.Size($mascotSize, $mascotSize)
-        $mascot.Left = [int](($w - $mascotSize) / 2)
-        $mascot.Top = 51
         if ($growth -lt 135) {
-            $mascot.Left = 20
-            # Keep the captions to the right of the image as it grows.
+            $used = $growth; $delta = -35
+            $mascot.Left = 20; $mascot.Top = 51 + $delta
             $captionLeft = $mascot.Right + 15
-            $mascotTitle.Left = $captionLeft
-            $mascotTitle.Top = 61
-            $mascotSubtitle.Left = $captionLeft
-            $mascotSubtitle.Top = 88
-            $mascotTitle.Width = $right - $captionLeft
-            $mascotSubtitle.Width = $right - $captionLeft
-        } else {
-            # When enlarged, give the robot its own centered area.
-            $mascotTitle.Left = 18
-            $mascotTitle.Top = 51 + $mascotSize + 4
-            $mascotSubtitle.Left = 18
-            $mascotSubtitle.Top = $mascotTitle.Top + 26
-            $mascotTitle.Width = $contentWidth
-            $mascotSubtitle.Width = $contentWidth
-            $mascotTitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-            $mascotSubtitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-        }
-        if ($growth -lt 135) {
+            $mascotTitle.SetBounds($captionLeft, 61 + $delta, $right - $captionLeft, 25)
+            $mascotSubtitle.SetBounds($captionLeft, 88 + $delta, $right - $captionLeft, 34)
             $mascotTitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
             $mascotSubtitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+        } else {
+            $used = $mascotSize + 1
+            $delta = -35 + [int][math]::Floor(($growth - $used) / 2)
+            $mascot.Left = [int](($w - $mascotSize) / 2); $mascot.Top = 51 + $delta
+            $mascotTitle.SetBounds(18, $mascot.Bottom + 4, $contentWidth, 25)
+            $mascotSubtitle.SetBounds(18, $mascotTitle.Top + 26, $contentWidth, 34)
+            $mascotTitle.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+            $mascotSubtitle.TextAlign = [System.Drawing.ContentAlignment]::TopCenter
         }
-        # Reserve enough space for both centered captions when expanding.
-        $separator.Top = 124 + $growth
+        $separator.Top = 124 + $used + $delta
         $headingTop = $separator.Bottom + 5
         $serviceHeading.Location = New-Object System.Drawing.Point(42, $headingTop)
         $portHeading.Location = New-Object System.Drawing.Point(($w - 213), $headingTop)
         $statusHeading.Location = New-Object System.Drawing.Point(($w - 136), $headingTop)
-        $serviceShift = $growth + 24
+        $serviceShift = $used + $delta + 24
         for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
             $key = $serviceInfo[$i].Key
             $row = $serviceRows[$key]
@@ -766,7 +823,7 @@ function Update-StatusLayout {
             $row.Value.Left = $w - 136
         }
         # Move the other service labels as a group (they were not stored in the map).
-        foreach ($control in $form.Controls) {
+        foreach ($control in $statusBox.Controls) {
             if ($control -is [System.Windows.Forms.Label] -and $control.Tag -eq 'ServiceName') {
                 $control.Top = [int]$control.AccessibleDescription + $serviceShift
             }
@@ -794,13 +851,11 @@ function Update-StatusLayout {
 function Set-OperationLayout([bool]$Show) {
     if ($script:operationLayoutVisible -ne $Show) {
         $script:operationLayoutVisible = $Show
-        $delta = if ($Show) { 58 } else { -58 }
-        $form.ClientSize = New-Object System.Drawing.Size($form.ClientSize.Width, ($form.ClientSize.Height + $delta))
     }
     $progressPanel.Visible = $Show
     Update-StatusLayout
 }
-$form.add_Resize({ Update-StatusLayout })
+$statusPage.add_Resize({ Update-StatusLayout })
 Update-StatusLayout
 
 function Set-ActionButtons([bool]$Enabled) {
@@ -1049,7 +1104,7 @@ function Begin-Operation([string]$Action) {
 }
 
 $openAction = { Start-Process $webUrl }
-$showAction = { Update-View; $form.Show(); $form.WindowState = 'Normal'; $form.Activate() }
+$showAction = { Open-ControlPanel 'Status' }
 $openItem.add_Click($openAction)
 $openButton.add_Click($openAction)
 $startItem.add_Click({ Begin-Operation 'Start' })
@@ -1156,11 +1211,47 @@ $timer.add_Tick({
     }
     Read-ActivitySignal
     Read-WarningSignal
+    if ($script:windowsActions) { try { & $script:windowsActions { Read-AWCWindowsRequests } } catch { Write-TrayError -ErrorRecord $_ } }
+    # Another launch of AWC asked for the window (see the single-instance check at the top).
+    $showRequest = Join-Path $runtimeDir 'signals\show-window.json'
+    if ([System.IO.File]::Exists($showRequest)) {
+        $wantedTab = 'Status'
+        try { $wantedTab = [string](([System.IO.File]::ReadAllText($showRequest) | ConvertFrom-Json).tab) } catch { }
+        Remove-Item -LiteralPath $showRequest -ErrorAction SilentlyContinue
+        if ($wantedTab -notin @('Status', 'Wiring', 'Live', 'Toolbox', 'Health', 'Modules')) { $wantedTab = 'Status' }
+        Open-ControlPanel $wantedTab
+    }
     Update-View
     } catch {
         Write-TrayError -ErrorRecord $_
     }
 })
+
+# Windows actions the assistant may ask for (screenshot, open a program, files in allowed folders,
+# clipboard): each one waits for Allow in a window the tray shows. See AWC-WindowsActions.ps1.
+$script:windowsActions = $null
+$windowsActionsScript = Join-Path $root 'AWC-WindowsActions.ps1'
+if (Test-Path -LiteralPath $windowsActionsScript) {
+    try {
+        $script:windowsActions = New-Module -Name AWCWindowsActions -ArgumentList $root, $form, $windowsActionsScript -ScriptBlock {
+            param($Root, $Owner, $Script)
+            . $Script -Root $Root -Owner $Owner
+        }
+    } catch { Write-TrayError -ErrorRecord $_; $script:windowsActions = $null }
+}
+
+# Load the control panel's tabs into this window. If it fails, the Status tab still works.
+if (Test-Path -LiteralPath $panelScript) {
+    try {
+        $script:panelModule = New-Module -Name AWCControlPanel -ArgumentList $form, $mainTabs, $panelScript -ScriptBlock {
+            param($HostForm, $HostTabs, $PanelScript)
+            . $PanelScript -HostForm $HostForm -HostTabs $HostTabs
+        }
+    } catch {
+        Write-TrayError -ErrorRecord $_
+        $script:panelModule = $null
+    }
+}
 
 $exitItem.add_Click({ [AIWorkstationTrayLifecycleDiagnostics]::Write("EXIT_REQUESTED", "Exit menu selected."); $context.ExitThread() })
 try {
@@ -1197,6 +1288,7 @@ try {
     }
     # Deliberately do not stop an in-progress Start/Stop operation.
     $tray.Visible = $false
+    if ($script:panelModule) { try { & $script:panelModule { Stop-AWCPanel } } catch { } }
     $timer.Dispose(); $tray.Dispose(); $menu.Dispose(); $form.Dispose()
     foreach ($bitmap in $script:mascotBitmaps.Values) { $bitmap.Dispose() }
     foreach ($icon in $script:mascotIcons.Values) { $icon.Dispose() }

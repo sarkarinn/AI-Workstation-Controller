@@ -1,12 +1,17 @@
-# AWC control panel - Windows PowerShell 5.1 (run with -STA)
-# Three tabs:
+﻿# AWC control panel - Windows PowerShell 5.1 (run with -STA)
+# Normally loaded by the tray (AI-Workstation-Tray.ps1) into the robot's own window, as the
+# tabs after Status: -HostForm and -HostTabs are that window and its tab strip. Run on its own
+# (no -HostTabs), it opens its own window, which is handy for testing.
+# Tabs:
 #   Wiring         plug modules into each other, unplug them, repair them, and edit what
 #                  the assistant is told about each one (Set-AWCWiring.ps1 does the work)
 #   Live activity  what the assistant and AWC are doing right now, colour-coded
 #   Health         end-to-end checks with plain fixes (Test-AWCHealth.ps1 does the work)
 # Opened from the tray: "Open control panel". Nothing heavy runs unless you press a button,
 # apart from reading the activity files and asking Ollama what is loaded every two seconds.
-param([ValidateSet('Wiring', 'Live', 'Toolbox', 'Health')][string]$Tab = 'Wiring')
+param([ValidateSet('Wiring', 'Live', 'Toolbox', 'Health')][string]$Tab = 'Wiring',
+      [System.Windows.Forms.Form]$HostForm = $null, [System.Windows.Forms.TabControl]$HostTabs = $null)
+$embedded = [bool]$HostTabs
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -27,9 +32,11 @@ function Get-OutputsDir {
 }
 
 # One instance only: a second launch brings nothing new.
-$created = $false
-$mutex = New-Object System.Threading.Mutex($true, 'Local\AWCControlPanel', [ref]$created)
-if (-not $created) { exit 0 }
+if (-not $embedded) {
+    $created = $false
+    $mutex = New-Object System.Threading.Mutex($true, 'Local\AWCControlPanel', [ref]$created)
+    if (-not $created) { exit 0 }
+}
 
 # ---------- look: the tray's charcoal theme, or the system colours in high contrast ----------
 $highContrast = [System.Windows.Forms.SystemInformation]::HighContrast
@@ -56,8 +63,38 @@ function New-Label([string]$Text, $Font = $font, $Color = $cText) {
 function New-Button([string]$Text, [string]$Description = '') {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $Text; $b.Font = $font; $b.AutoSize = $true; $b.Padding = New-Object System.Windows.Forms.Padding(6, 2, 6, 2)
-    $b.FlatStyle = 'System'; $b.AccessibleDescription = $Description
+    $b.AccessibleDescription = $Description
+    if ($highContrast) { $b.FlatStyle = 'System' } else {
+        # The same flat charcoal buttons as the Status tab.
+        $b.FlatStyle = 'Flat'; $b.UseVisualStyleBackColor = $false
+        $b.BackColor = $cPanel; $b.ForeColor = $cText
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(106, 112, 119)
+        $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(78, 84, 91)
+    }
     return $b
+}
+# Lists get dark column headers to match the rest of the window; rows draw as normal.
+$cHeader = [System.Drawing.Color]::FromArgb(44, 47, 51)
+function Set-ListLook([System.Windows.Forms.ListView]$List) {
+    if ($highContrast) { return }
+    $List.OwnerDraw = $true
+    $List.add_DrawColumnHeader({
+        param($s, $e)
+        $brush = New-Object System.Drawing.SolidBrush($cHeader); $e.Graphics.FillRectangle($brush, $e.Bounds); $brush.Dispose()
+        $pen = New-Object System.Drawing.Pen($cBg); $e.Graphics.DrawLine($pen, $e.Bounds.Right - 1, $e.Bounds.Top + 4, $e.Bounds.Right - 1, $e.Bounds.Bottom - 4); $pen.Dispose()
+        $r = New-Object System.Drawing.Rectangle(($e.Bounds.X + 6), $e.Bounds.Y, ($e.Bounds.Width - 8), $e.Bounds.Height)
+        [System.Windows.Forms.TextRenderer]::DrawText($e.Graphics, $e.Header.Text, $fontBold, $r, $cMuted,
+            [System.Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis')
+    })
+    $List.add_DrawItem({ param($s, $e) $e.DrawDefault = $true })
+    $List.add_DrawSubItem({ param($s, $e) $e.DrawDefault = $true })
+    # The last column fills the rest of the width, so no unpainted header is left at the right.
+    $List.add_Resize({
+        param($s, $e)
+        $n = $s.Columns.Count; if ($n -lt 2) { return }
+        $used = 0; for ($i = 0; $i -lt $n - 1; $i++) { $used += $s.Columns[$i].Width }
+        $s.Columns[$n - 1].Width = [Math]::Max(120, $s.ClientSize.Width - $used)
+    })
 }
 
 # ---------- background work: scripts run hidden, output goes to a temp file ----------
@@ -83,6 +120,9 @@ function Update-Jobs {
 }
 
 # ---------- window ----------
+if ($embedded) {
+    $form = $HostForm; $tabs = $HostTabs
+} else {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'AWC control panel'
 $form.Size = New-Object System.Drawing.Size(1020, 800)
@@ -94,6 +134,7 @@ if (Test-Path $iconPath) { $form.Icon = New-Object System.Drawing.Icon($iconPath
 $tabs = New-Object System.Windows.Forms.TabControl
 $tabs.Dock = 'Fill'; $tabs.Font = $fontBold
 $form.Controls.Add($tabs)
+}
 function New-Page([string]$Title) {
     $page = New-Object System.Windows.Forms.TabPage($Title)
     $page.BackColor = $cBg; $page.ForeColor = $cText; $page.Font = $font
@@ -114,10 +155,8 @@ $wiringLayout.Dock = 'Fill'; $wiringLayout.ColumnCount = 1; $wiringLayout.RowCou
 [void]$wiringLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 38)))
 [void]$wiringLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
 $wiringPage.Controls.Add($wiringLayout)
-$wiringIntro = New-Label ('Each box is a part of AWC, and each wire means one part uses another. Click a wire to test it live, pull it out, ' +
-    'or change what the assistant is told about it. A dashed wire is a link that can exist but is pulled out: drag from one box to the other (or press Plug in) to plug it in. Pairs with no wire have no sensible link. ' +
-    'The model (Ollama) only thinks: it cannot reach memory, search or the VMs by itself, so Open WebUI and OpenHands call them for it and hand it the results. ' +
-    'That is why the wires you can plug in start at those two apps. Wires with a padlock are built in: the apps, and Mem0''s memory search, need the model to work at all.')
+$wiringIntro = New-Label ('Each box is a part of AWC and each wire means one part uses another. Click a wire to test it, pull it out or change ' +
+    'what the assistant is told about it. Drag from one box to another to plug a dashed wire in. How the wiring works... explains the rest.')
 $wiringIntro.ForeColor = $cMuted; $wiringIntro.MaximumSize = New-Object System.Drawing.Size(940, 0)
 $wiringLayout.Controls.Add($wiringIntro, 0, 0)
 
@@ -127,29 +166,71 @@ $board.AccessibleName = 'Wiring board. Use the list of wires below it with the k
 [System.Windows.Forms.Control].GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'NonPublic,Instance').SetValue($board, $true, $null)
 $wiringLayout.Controls.Add($board, 0, 1)
 
-# Parts and wires. X, Y and W are fractions of the board; H is in pixels.
+# Parts and wires come from the module files in the modules folder (see modules\README.md): each
+# installed module gets a box, in its column (model, app or service), and each wire a module
+# declares appears when both ends are installed. A wire with "fixed" is built in (padlock); the
+# others are plugs that Set-AWCWiring.ps1 can plug in and pull out. X, Y and W are fractions of
+# the board; H is in pixels.
 $wiringModel = (Get-Content -LiteralPath $wiringPath -Raw -Encoding UTF8 | ConvertFrom-Json).model
-$modules = [ordered]@{
-    ollama    = @{ Name = 'Ollama'; Role = "model: $wiringModel"; X = 0.0; Y = 0.45; W = 0.19; H = 60 }
-    webui     = @{ Name = 'Open WebUI'; Role = 'chat (app)'; X = 0.28; Y = 0.03; W = 0.20; H = 60 }
-    openhands = @{ Name = 'OpenHands'; Role = 'coding agent (app)'; X = 0.28; Y = 0.87; W = 0.20; H = 60 }
-    searxng   = @{ Name = 'SearXNG'; Role = 'web search'; X = 0.77; Y = 0.0; W = 0.22; H = 56 }
-    mem0      = @{ Name = 'Mem0'; Role = 'long-term memory'; X = 0.77; Y = 0.45; W = 0.22; H = 56 }
-    vms       = @{ Name = 'VMs'; Role = 'Persistent VM: ...'; Role2 = 'Non-Persistent VM: ...'; X = 0.77; Y = 0.90; W = 0.22; H = 80 }
+$modulesDir = Join-Path $root 'modules'
+$moduleScript = Join-Path $root 'Set-AWCModule.ps1'
+function Read-ModuleFiles {
+    $columnOrder = @{ model = 0; app = 1; service = 2 }
+    $list = foreach ($file in Get-ChildItem -LiteralPath $modulesDir -Filter '*.json' -ErrorAction SilentlyContinue) {
+        try { $m = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json; if ($m.id -and $m.name) { $m } } catch { }
+    }
+    # In each column by the "order" field, then by name, so the board keeps a familiar layout.
+    @($list | Sort-Object @{ Expression = { $c = $columnOrder[[string]$_.column]; if ($null -eq $c) { 3 } else { $c } } }, @{ Expression = { if ($null -ne $_.order) { [int]$_.order } else { 99 } } }, @{ Expression = { $_.name } })
 }
-$wires = @(
-    @{ Id = 'webui-memory'; A = 'webui'; B = 'mem0'; Fixed = $false }
-    @{ Id = 'webui-search'; A = 'webui'; B = 'searxng'; Fixed = $false }
-    @{ Id = 'webui-vm'; A = 'webui'; B = 'vms'; Fixed = $false }
-    @{ Id = 'openhands-memory'; A = 'openhands'; B = 'mem0'; Fixed = $false }
-    @{ Id = 'openhands-vm'; A = 'openhands'; B = 'vms'; Fixed = $false }
-    @{ Id = 'webui-ollama'; A = 'webui'; B = 'ollama'; Fixed = $true; Title = 'Open WebUI and Ollama'
-        Summary = 'Open WebUI sends your chats to the model, and the model''s answers come back to the chat.' }
-    @{ Id = 'openhands-ollama'; A = 'openhands'; B = 'ollama'; Fixed = $true; Title = 'OpenHands and Ollama'
-        Summary = 'OpenHands uses the model to plan and write code.' }
-    @{ Id = 'mem0-ollama'; A = 'mem0'; B = 'ollama'; Fixed = $true; Title = 'Mem0 and Ollama'
-        Summary = 'Mem0 uses Ollama''s small all-minilm model to find memories by meaning, not just by matching words.' }
-)
+$script:moduleFiles = @(Read-ModuleFiles)
+# Installed or not comes from runtime\modules.json (written by Set-AWCModule.ps1 -Action List).
+# Until the first check, every module is drawn.
+$script:moduleState = @{}
+function Read-ModuleState {
+    $path = Join-Path $runtimeDir 'modules.json'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    try { foreach ($m in (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).modules) { $script:moduleState[[string]$m.id] = $m } } catch { }
+}
+Read-ModuleState
+function Test-ModuleInstalled([string]$Id) {
+    $s = $script:moduleState[$Id]
+    return (-not $s) -or [bool]$s.installed
+}
+$modules = [ordered]@{}
+$wires = @()
+function Build-Board {
+    $old = @{}; foreach ($k in $modules.Keys) { $old[$k] = $modules[$k] }
+    $modules.Clear()
+    $columns = @{ model = @{ X = 0.0; W = 0.19 }; app = @{ X = 0.28; W = 0.20 }; service = @{ X = 0.77; W = 0.22 } }
+    foreach ($col in 'model', 'app', 'service') {
+        $here = @($script:moduleFiles | Where-Object { [string]$_.column -eq $col -and $_.board -ne $false -and (Test-ModuleInstalled $_.id) })
+        for ($i = 0; $i -lt $here.Count; $i++) {
+            $m = $here[$i]
+            $y = if ($here.Count -eq 1) { 0.45 } else { 0.9 * $i / ($here.Count - 1) }
+            $role = ([string]$m.role).Replace('{model}', $wiringModel)
+            $box = @{ Name = [string]$m.name; Role = $role; X = $columns[$col].X; Y = $y; W = $columns[$col].W; H = $(if ($m.role2) { 80 } else { 60 }) }
+            if ($m.role2) { $box.Role2 = [string]$m.role2 }
+            # Keep live text (such as the VMs being on or off) across a rebuild.
+            if ($old[[string]$m.id]) { $box.Role = $old[[string]$m.id].Role; if ($m.role2) { $box.Role2 = $old[[string]$m.id].Role2 } }
+            $modules[[string]$m.id] = $box
+        }
+    }
+    $list = @()
+    foreach ($m in $script:moduleFiles) {
+        foreach ($w in @($m.wires)) {
+            if (-not $w -or -not $w.id) { continue }
+            # A wire runs from this module, or from "from" when a new module plugs itself into another.
+            $a = if ($w.from) { [string]$w.from } else { [string]$m.id }
+            if (-not $modules.Contains($a) -or -not $modules.Contains([string]$w.to)) { continue }
+            if (@($list | Where-Object { $_.Id -eq $w.id }).Count) { continue }
+            $list += @{ Id = [string]$w.id; A = $a; B = [string]$w.to; Fixed = [bool]$w.fixed
+                Title = $(if ($w.title) { [string]$w.title } else { "$($modules[$a].Name) and $($modules[[string]$w.to].Name)" }); Summary = [string]$w.summary }
+        }
+    }
+    # Plugs first, then the built-in wires, as before.
+    $script:wires = @($list | Where-Object { -not $_.Fixed }) + @($list | Where-Object { $_.Fixed })
+}
+Build-Board
 $script:plugState = @{}      # plug id -> status entry from Set-AWCWiring -Action Status
 $script:wireTests = @{}      # wire id -> @{ Ok; Text; At }
 $script:selectedWire = $null
@@ -339,7 +420,7 @@ function Connect-Boxes([string]$From, [string]$To) {
 # ---------- below the board: the list of wires (keyboard and screen readers) and the selected wire ----------
 $lower = New-Object System.Windows.Forms.TableLayoutPanel
 $lower.Dock = 'Fill'; $lower.ColumnCount = 2; $lower.RowCount = 1
-[void]$lower.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 330)))
+[void]$lower.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 400)))
 [void]$lower.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
 $wiringLayout.Controls.Add($lower, 0, 2)
 $wireList = New-Object System.Windows.Forms.ListBox
@@ -372,7 +453,17 @@ $internetBox.Text = 'Let tasks switch the Non-Persistent VM''s internet on for t
 $internetBox.AutoSize = $true; $internetBox.ForeColor = $cText
 $basePromptButton = New-Button 'Base instructions...' 'Edit the instructions the assistant always gets'
 $refreshWiring = New-Button 'Check again' 'Check every wire again'
-foreach ($c in $wiringStatus, $internetBox, $basePromptButton, $refreshWiring) { $wiringFooter.Controls.Add($c) }
+$wiringHelp = New-Button 'How the wiring works...' 'Explain the boxes, wires and padlocks'
+$wiringHelp.add_Click({
+    [void][System.Windows.Forms.MessageBox]::Show($form, ('A dashed wire is a link that can exist but is pulled out: drag from one box to the other, or choose it and press Plug in. ' +
+        'Pairs with no wire have no sensible link.' + "`r`n`r`n" +
+        'The model (Ollama) only thinks: it cannot reach memory, search or the VMs by itself, so Open WebUI and OpenHands call them for it and hand it the results. ' +
+        'That is why the wires you can plug in start at those two apps.' + "`r`n`r`n" +
+        'Wires with a padlock are built in: the apps, and Mem0''s memory search, need the model to work at all.' + "`r`n`r`n" +
+        'Colours show health only: green working, amber needs repair, red last test failed, grey not known yet.'), 'How the wiring works')
+})
+foreach ($c in $internetBox, $wiringStatus) { $c.Margin = New-Object System.Windows.Forms.Padding(12, 8, 3, 3) }
+foreach ($c in $refreshWiring, $basePromptButton, $wiringHelp, $internetBox, $wiringStatus) { $wiringFooter.Controls.Add($c) }
 $wiringLayout.Controls.Add($wiringFooter, 0, 3)
 $script:wiringBusy = $false
 $script:suppressInternetEvent = $false
@@ -565,6 +656,7 @@ $liveLayout.Controls.Add($modelLine, 0, 0); $liveLayout.Controls.Add($vmLine, 0,
 $feedList = New-Object System.Windows.Forms.ListView
 $feedList.View = 'Details'; $feedList.FullRowSelect = $true; $feedList.Dock = 'Fill'; $feedList.HideSelection = $false
 $feedList.BackColor = $cPanel; $feedList.ForeColor = $cText; $feedList.Font = $font; $feedList.AccessibleName = 'Live activity'
+Set-ListLook $feedList
 foreach ($col in @(@('Time', 80), @('From', 100), @('Part', 140), @('What happened', 200), @('Details', 420))) { [void]$feedList.Columns.Add($col[0], $col[1]) }
 $liveLayout.Controls.Add($feedList, 0, 2)
 $liveButtons = New-Object System.Windows.Forms.FlowLayoutPanel
@@ -703,10 +795,12 @@ function Update-BoardHealth([datetime]$Now) {
         $h = $null
         if ($script:boardTask.Status -eq 'RanToCompletion') { try { $h = $script:boardTask.Result | ConvertFrom-Json } catch { } }
         if ($h) {
-            $modules.vms.Role = 'Persistent VM: ' + $(if ($h.persistent) { 'on' } else { 'off' })
-            $modules.vms.Role2 = 'Non-Persistent VM: ' + $(if ($h.'non-persistent') { 'on' } else { 'off' })
-            $modules.mem0.Role = 'long-term memory: ' + $(if ($h.memory) { 'answering' } else { 'not answering' })
-        } else {
+            if ($modules.Contains('vms')) {
+                $modules.vms.Role = 'Persistent VM: ' + $(if ($h.persistent) { 'on' } else { 'off' })
+                $modules.vms.Role2 = 'Non-Persistent VM: ' + $(if ($h.'non-persistent') { 'on' } else { 'off' })
+            }
+            if ($modules.Contains('mem0')) { $modules.mem0.Role = 'long-term memory: ' + $(if ($h.memory) { 'answering' } else { 'not answering' }) }
+        } elseif ($modules.Contains('vms')) {
             $modules.vms.Role = 'AWC tool server is not answering'; $modules.vms.Role2 = ''
         }
         $script:boardTask = $null
@@ -744,6 +838,7 @@ $toolboxLayout.Controls.Add($toolboxIntro, 0, 0)
 $toolboxList = New-Object System.Windows.Forms.ListView
 $toolboxList.View = 'Details'; $toolboxList.FullRowSelect = $true; $toolboxList.Dock = 'Fill'; $toolboxList.HideSelection = $false
 $toolboxList.BackColor = $cPanel; $toolboxList.ForeColor = $cText; $toolboxList.AccessibleName = 'Programs in the VMs'
+Set-ListLook $toolboxList
 # Group names are rows of their own (bold): ListView group headers ignore the theme colours.
 $fontGroup = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
 foreach ($col in @(@('Program', 210), @('Kind', 130), @('What it is for', 600))) { [void]$toolboxList.Columns.Add($col[0], $col[1]) }
@@ -855,11 +950,13 @@ $healthTop.AutoSize = $true
 $quickButton = New-Button 'Run the checks' 'Checks every part of AWC in a few seconds'
 $fullButton = New-Button 'Full test: the model uses a tool (about 30 s)' 'Asks the model to use the memory tool end to end'
 $healthSummary = New-Label 'Press Run the checks.' $fontBold $cMuted
+$healthSummary.Margin = New-Object System.Windows.Forms.Padding(12, 9, 3, 3)
 $healthTop.Controls.Add($quickButton); $healthTop.Controls.Add($fullButton); $healthTop.Controls.Add($healthSummary)
 $healthLayout.Controls.Add($healthTop, 0, 0)
 $healthList = New-Object System.Windows.Forms.ListView
 $healthList.View = 'Details'; $healthList.FullRowSelect = $true; $healthList.Dock = 'Fill'; $healthList.HideSelection = $false; $healthList.MultiSelect = $false
 $healthList.BackColor = $cPanel; $healthList.ForeColor = $cText; $healthList.AccessibleName = 'Health checks'
+Set-ListLook $healthList
 foreach ($col in @(@('Result', 80), @('Area', 100), @('Check', 230), @('What was found', 520))) { [void]$healthList.Columns.Add($col[0], $col[1]) }
 $healthLayout.Controls.Add($healthList, 0, 1)
 $fixText = New-Label 'Select a row to see how to fix it.' $font $cMuted
@@ -918,6 +1015,247 @@ $fixButton.add_Click({
     }
 })
 
+# ---------- Toolbox: add a program without editing the list ----------
+# Type a program name or what it should do, pick a result, press Add. The search covers every
+# Debian package the VMs can install, and pypi.org for a Python library of exactly that name.
+$addProgram = New-Button 'Add a program...' 'Search for a program by name and add it to the list'
+$toolboxRow.Controls.Add($addProgram); $toolboxRow.Controls.SetChildIndex($addProgram, 0)
+$addProgram.add_Click({
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = 'Add a program to the VMs'; $dlg.StartPosition = 'CenterParent'
+    $dlg.Size = New-Object System.Drawing.Size(860, 560); $dlg.MinimumSize = New-Object System.Drawing.Size(600, 400)
+    $dlg.BackColor = $cBg; $dlg.ForeColor = $cText; $dlg.Font = $font; $dlg.ShowInTaskbar = $false
+    $layout = New-Object System.Windows.Forms.TableLayoutPanel
+    $layout.Dock = 'Fill'; $layout.ColumnCount = 1; $layout.RowCount = 5; $layout.Padding = New-Object System.Windows.Forms.Padding(10)
+    foreach ($style in 'AutoSize', 'AutoSize', 'Percent', 'AutoSize', 'AutoSize') {
+        if ($style -eq 'Percent') { [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 100))) } else { [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize'))) }
+    }
+    $dlg.Controls.Add($layout)
+    $layout.Controls.Add((New-Label 'Type the name of a program, or a few words about what it does (for example: inkscape, or video editor), then press Search.' $font $cMuted), 0, 0)
+    $searchRow = New-Object System.Windows.Forms.FlowLayoutPanel; $searchRow.AutoSize = $true; $searchRow.Dock = 'Fill'
+    $box = New-Object System.Windows.Forms.TextBox
+    $box.Width = 420; $box.BackColor = $cPanel; $box.ForeColor = $cText; $box.BorderStyle = 'FixedSingle'; $box.AccessibleName = 'Program to search for'
+    $box.Margin = New-Object System.Windows.Forms.Padding(3, 6, 3, 3)
+    $go = New-Button 'Search' 'Search the programs the VMs can install'
+    $searchRow.Controls.Add($box); $searchRow.Controls.Add($go)
+    $layout.Controls.Add($searchRow, 0, 1)
+    $results = New-Object System.Windows.Forms.ListView
+    $results.View = 'Details'; $results.FullRowSelect = $true; $results.Dock = 'Fill'; $results.HideSelection = $false; $results.MultiSelect = $false
+    $results.BackColor = $cPanel; $results.ForeColor = $cText; $results.AccessibleName = 'Programs found'
+    Set-ListLook $results
+    foreach ($col in @(@('Program', 220), @('Kind', 120), @('What it is', 460))) { [void]$results.Columns.Add($col[0], $col[1]) }
+    $layout.Controls.Add($results, 0, 2)
+    $state = New-Label '' $font $cMuted
+    $layout.Controls.Add($state, 0, 3)
+    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel; $buttons.AutoSize = $true; $buttons.Dock = 'Fill'
+    $add = New-Button 'Add to the list' 'Add the selected program to the VM toolbox list'
+    $add.Enabled = $false
+    $close = New-Button 'Close' ''
+    $buttons.Controls.Add($add); $buttons.Controls.Add($close)
+    $layout.Controls.Add($buttons, 0, 4)
+    $dlg.AcceptButton = $go; $dlg.CancelButton = $close
+    $script:programDialogAdded = 0
+    $go.add_Click({
+        if (-not $box.Text.Trim()) { return }
+        $go.Enabled = $false; $add.Enabled = $false; $results.Items.Clear()
+        $state.Text = 'Searching... The first search fetches the list of programs, which takes about half a minute.'; $state.ForeColor = $cBlue
+        Start-Script $vmScript @('-Action', 'FindProgram', '-Query', $box.Text.Trim()) {
+            param($data)
+            $go.Enabled = $true
+            if (-not $data -or -not $data.ok) {
+                $state.Text = "The search did not work. $(if ($data.error) { $data.error } else { 'Is Docker Desktop running?' })"; $state.ForeColor = $cRed; return
+            }
+            $results.BeginUpdate()
+            foreach ($r in @($data.results)) {
+                $item = New-Object System.Windows.Forms.ListViewItem([string]$r.name)
+                [void]$item.SubItems.Add($(if ($r.kind -eq 'pip') { 'Python library' } else { 'Linux program' }))
+                [void]$item.SubItems.Add($(if ($r.listed) { '(already on the list) ' } else { '' }) + [string]$r.about)
+                if ($r.listed) { $item.ForeColor = $cMuted }
+                $item.Tag = $r
+                [void]$results.Items.Add($item)
+            }
+            $results.EndUpdate()
+            $n = @($data.results).Count
+            $state.Text = if ($n) { "$n found, best matches first. Pick one and press Add to the list." } else { 'Nothing found. Try another name, or fewer words.' }
+            $state.ForeColor = $cMuted
+            if ($n) { $results.Items[0].Selected = $true; $results.Focus() }
+        }
+    })
+    $results.add_SelectedIndexChanged({
+        $sel = @($results.SelectedItems) | Select-Object -First 1
+        $add.Enabled = [bool]$sel -and -not $sel.Tag.listed
+    })
+    $add.add_Click({
+        $sel = @($results.SelectedItems) | Select-Object -First 1
+        if (-not $sel) { return }
+        $r = $sel.Tag
+        $add.Enabled = $false
+        # The row travels as the job's tag: this click handler has returned by the time the job ends.
+        Start-Script $vmScript @('-Action', 'AddProgram', '-Kind', [string]$r.kind, '-Name', [string]$r.name, '-About', [string]$r.about) {
+            param($data, $sel)
+            if ($data -and $data.ok) {
+                $script:programDialogAdded++
+                $sel.ForeColor = $cMuted; $sel.Tag.listed = $true
+                $sel.SubItems[2].Text = '(added) ' + $sel.SubItems[2].Text
+                $state.Text = "Added $($sel.Text). Add more, or close this window and press Rebuild the VMs to install them."; $state.ForeColor = $cGreen
+            } else {
+                $state.Text = "Not added. $(if ($data.error) { $data.error })"; $state.ForeColor = $cRed
+            }
+        } $sel
+    })
+    $close.add_Click({ $dlg.Close() })
+    [void]$dlg.ShowDialog($form)
+    $dlg.Dispose()
+    if ($script:programDialogAdded) { Show-Toolbox }
+})
+
+# ===================================================== Modules =====================================================
+# Every part of AWC, from the module files in the modules folder: what it does, whether it is
+# installed and running, and an Install button. A new module file appears here, and on the
+# Wiring board once installed, without any change to this window.
+$modulesPage = New-Page 'Modules'
+$modulesLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$modulesLayout.Dock = 'Fill'; $modulesLayout.ColumnCount = 1; $modulesLayout.RowCount = 5
+foreach ($style in 'AutoSize', 'Percent', 'AutoSize', 'AutoSize', 'AutoSize') {
+    if ($style -eq 'Percent') { [void]$modulesLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 100))) } else { [void]$modulesLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize'))) }
+}
+$modulesPage.Controls.Add($modulesLayout)
+$modulesIntro = New-Label ('The parts of AWC. Each one describes itself in a file in the modules folder, so a new part appears here by itself. ' +
+    'Install adds a part to this PC; the Wiring board then shows it with its wires.') $font $cMuted
+$modulesIntro.MaximumSize = New-Object System.Drawing.Size(940, 0)
+$modulesLayout.Controls.Add($modulesIntro, 0, 0)
+$moduleList = New-Object System.Windows.Forms.ListView
+$moduleList.View = 'Details'; $moduleList.FullRowSelect = $true; $moduleList.Dock = 'Fill'; $moduleList.HideSelection = $false; $moduleList.MultiSelect = $false
+$moduleList.BackColor = $cPanel; $moduleList.ForeColor = $cText; $moduleList.AccessibleName = 'AWC modules'
+Set-ListLook $moduleList
+foreach ($col in @(@('Module', 150), @('What it does', 430), @('State', 130), @('Size', 230))) { [void]$moduleList.Columns.Add($col[0], $col[1]) }
+$modulesLayout.Controls.Add($moduleList, 0, 1)
+$moduleAbout = New-Label 'Select a module to see more.' $font $cText
+$moduleAbout.MaximumSize = New-Object System.Drawing.Size(940, 0)
+$moduleAbout.Margin = New-Object System.Windows.Forms.Padding(3, 8, 3, 4)
+$modulesLayout.Controls.Add($moduleAbout, 0, 2)
+$moduleStatus = New-Label 'Checking what is installed...' $fontBold $cMuted
+$moduleStatus.MaximumSize = New-Object System.Drawing.Size(940, 0)
+$modulesLayout.Controls.Add($moduleStatus, 0, 3)
+$moduleRow = New-Object System.Windows.Forms.FlowLayoutPanel
+$moduleRow.AutoSize = $true; $moduleRow.Dock = 'Fill'
+$installModule = New-Button 'Install' 'Install the selected module on this PC'
+$openModule = New-Button 'Open' 'Open the selected module''s page'
+$checkModules = New-Button 'Check again' 'Check which modules are installed and running'
+$moduleHelp = New-Button 'How to add a module' 'Explains the module file'
+foreach ($b in $installModule, $openModule) { $b.Enabled = $false }
+foreach ($b in $installModule, $openModule, $checkModules, $moduleHelp) { $moduleRow.Controls.Add($b) }
+$modulesLayout.Controls.Add($moduleRow, 0, 4)
+$installLogPath = Join-Path $runtimeDir 'module-install.log'
+$script:moduleChecking = $false
+$script:installing = $null
+
+function Get-ModuleStateWord($File) {
+    $s = $script:moduleState[[string]$File.id]
+    if (-not $s) { return @('checking...', $cMuted) }
+    if (-not $s.installed) { return @('not installed', $cMuted) }
+    if ($s.running -eq $true) { return @('running', $cGreen) }
+    if ($s.running -eq $false) { return @('installed, off', $cAmber) }
+    return @('installed', $cGreen)
+}
+function Show-Modules {
+    $selected = if ($moduleList.SelectedItems.Count) { $moduleList.SelectedItems[0].Tag.id } else { $null }
+    $moduleList.BeginUpdate(); $moduleList.Items.Clear()
+    foreach ($m in $script:moduleFiles) {
+        $item = New-Object System.Windows.Forms.ListViewItem([string]$m.name)
+        $word = Get-ModuleStateWord $m
+        [void]$item.SubItems.Add(([string]$m.role).Replace('{model}', $wiringModel))
+        [void]$item.SubItems.Add($word[0])
+        [void]$item.SubItems.Add([string]$m.size)
+        $item.UseItemStyleForSubItems = $false
+        $item.SubItems[2].ForeColor = $word[1]
+        $item.Tag = $m
+        [void]$moduleList.Items.Add($item)
+        if ($m.id -eq $selected) { $item.Selected = $true }
+    }
+    $moduleList.EndUpdate()
+    Update-ModuleButtons
+}
+function Update-ModuleButtons {
+    $sel = @($moduleList.SelectedItems) | Select-Object -First 1
+    if (-not $sel) { $installModule.Enabled = $false; $openModule.Enabled = $false; return }
+    $m = $sel.Tag; $s = $script:moduleState[[string]$m.id]
+    $installModule.Enabled = (-not $script:installing) -and $s -and -not $s.installed -and $m.install.how
+    $installModule.Text = if ($m.install.how -eq 'link') { 'Download...' } else { 'Install' }
+    $openModule.Enabled = [bool]$m.open -and $s -and $s.running
+    $text = [string]$m.about
+    if ($s -and $s.detail) { $text += "  ($($s.detail))" }
+    if ($m.core) { $text += '  This is a core part: AWC needs it.' }
+    if ($s -and -not $s.installed -and $m.after_install) { $text += "  After installing: $($m.after_install)" }
+    $moduleAbout.Text = $text
+}
+function Start-ModuleCheck {
+    if ($script:moduleChecking) { return }
+    $script:moduleChecking = $true
+    $checkModules.Enabled = $false
+    if (-not $script:installing) { $moduleStatus.Text = 'Checking what is installed...'; $moduleStatus.ForeColor = $cMuted }
+    Start-Script $moduleScript @('-Action', 'List', '-Json') {
+        param($data)
+        $script:moduleChecking = $false
+        $checkModules.Enabled = $true
+        if (-not $data) { if (-not $script:installing) { $moduleStatus.Text = 'The check did not run.'; $moduleStatus.ForeColor = $cRed }; return }
+        $script:moduleFiles = @(Read-ModuleFiles)
+        $script:moduleState = @{}
+        foreach ($m in $data.modules) { $script:moduleState[[string]$m.id] = $m }
+        $count = @($data.modules | Where-Object { $_.installed }).Count
+        if (-not $script:installing) {
+            $moduleStatus.Text = "$count of $(@($data.modules).Count) modules installed. Checked $(Get-Date -Format 'HH:mm:ss')."
+            $moduleStatus.ForeColor = if ($data.docker) { $cMuted } else { $cAmber }
+            if (-not $data.docker) { $moduleStatus.Text += ' Docker Desktop is not running, so the Docker modules could not be checked.' }
+        }
+        Show-Modules
+        $before = ($wires | ForEach-Object { $_.Id }) -join ','
+        Build-Board
+        if ((($wires | ForEach-Object { $_.Id }) -join ',') -ne $before) { Update-WireList }
+        $board.Invalidate()
+    }
+}
+$moduleList.add_SelectedIndexChanged({ Update-ModuleButtons })
+$checkModules.add_Click({ Start-ModuleCheck })
+$openModule.add_Click({
+    $sel = @($moduleList.SelectedItems) | Select-Object -First 1
+    if ($sel -and $sel.Tag.open) { Start-Process ([string]$sel.Tag.open) }
+})
+$installModule.add_Click({
+    $sel = @($moduleList.SelectedItems) | Select-Object -First 1
+    if (-not $sel) { return }
+    $m = $sel.Tag
+    if ($m.install.how -ne 'link') {
+        $answer = [System.Windows.Forms.MessageBox]::Show($form, ("Install $($m.name)? It downloads $($m.size) and can take several minutes. " +
+            'You can keep using everything else meanwhile.'), "Install $($m.name)", 'YesNo', 'Question')
+        if ($answer -ne 'Yes') { return }
+    }
+    $script:installing = @{ Id = [string]$m.id; Name = [string]$m.name; Started = Get-Date }
+    Update-ModuleButtons
+    $moduleStatus.Text = "Installing $($m.name)..."; $moduleStatus.ForeColor = $cBlue
+    Start-Script $moduleScript @('-Action', 'Install', '-Id', [string]$m.id, '-Json') {
+        param($data)
+        $name = $script:installing.Name
+        $script:installing = $null
+        if ($data -and $data.ok) { $moduleStatus.Text = [string]$data.text; $moduleStatus.ForeColor = $cGreen }
+        else { $moduleStatus.Text = "$name was not installed. $(if ($data.error) { $data.error } else { 'See runtime\module-install.log.' })"; $moduleStatus.ForeColor = $cRed }
+        Start-ModuleCheck
+    }
+})
+function Update-InstallProgress([datetime]$Now) {
+    if (-not $script:installing) { return }
+    $last = ''
+    try { $last = (Get-Content -LiteralPath $installLogPath -Tail 1 -ErrorAction Stop) -replace '^\[[\d:]+\]\s*', '' } catch { }
+    if ($last.Length -gt 120) { $last = $last.Substring(0, 120) + '...' }
+    $moduleStatus.Text = "Installing $($script:installing.Name), $([int]($Now - $script:installing.Started).TotalMinutes) min so far. $last"
+}
+$moduleHelp.add_Click({
+    [void][System.Windows.Forms.MessageBox]::Show($form, ('A module is one file in the modules folder (for example modules\searxng.json). It says what the part is, ' +
+        'how to install it (a Docker Compose service, a script, or a download page), how to tell it is installed and running, and which wires it has to other parts. ' +
+        "`n`nCopy a module file that is close to what you want, change it, and press Check again: the new part appears in this list, and on the Wiring board once it is installed. " +
+        'modules\README.md explains every field.'), 'How to add a module')
+})
+
 # ---------- timer: jobs, live feed, header ----------
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1000
@@ -925,30 +1263,44 @@ $timer.add_Tick({
     try {
         $now = Get-Date
         Update-Jobs
+        if (-not $form.Visible) { return }
         Read-Feeds
         if ($tabs.SelectedTab -eq $livePage -and $form.WindowState -ne 'Minimized') { Update-LiveHeader $now }
         if ($tabs.SelectedTab -eq $wiringPage -and $form.WindowState -ne 'Minimized') { Update-BoardHealth $now }
         Update-RebuildProgress $now
+        Update-InstallProgress $now
     } catch { }
 })
 $script:healthShown = $false
 $tabs.add_SelectedIndexChanged({
     if ($tabs.SelectedTab -eq $healthPage -and -not $script:healthShown) { $script:healthShown = $true; Start-Health $false }
     if ($tabs.SelectedTab -eq $toolboxPage) { Show-Toolbox }
+    if ($tabs.SelectedTab -eq $modulesPage) { Show-Modules }
 })
-$form.add_Shown({
+function Select-AWCPanelTab([string]$Name) {
+    switch ($Name) { 'Wiring' { $tabs.SelectedTab = $wiringPage } 'Live' { $tabs.SelectedTab = $livePage } 'Toolbox' { $tabs.SelectedTab = $toolboxPage } 'Health' { $tabs.SelectedTab = $healthPage } 'Modules' { $tabs.SelectedTab = $modulesPage } }
+}
+$script:panelStarted = $false
+function Start-AWCPanel {
+    # First time the window is shown: read the feeds and the wiring, then keep them fresh.
+    if ($script:panelStarted) { return }
+    $script:panelStarted = $true
     Read-Feeds $true
     Update-WiringStatus
-    switch ($Tab) { 'Live' { $tabs.SelectedTab = $livePage } 'Toolbox' { $tabs.SelectedTab = $toolboxPage } 'Health' { $tabs.SelectedTab = $healthPage } }
+    Start-ModuleCheck
     $timer.Start()
-})
-$form.add_FormClosed({
+}
+function Stop-AWCPanel {
     $timer.Stop()
     foreach ($job in $script:jobs) { Remove-Item -LiteralPath $job.Out -ErrorAction SilentlyContinue }
-})
+    $timer.Dispose(); $script:http.Dispose()
+}
+if ($embedded) { return }
+$form.add_Shown({ Start-AWCPanel; Select-AWCPanelTab $Tab })
+$form.add_FormClosed({ Stop-AWCPanel })
 try {
     [System.Windows.Forms.Application]::Run($form)
 } finally {
-    $timer.Dispose(); $script:http.Dispose(); $form.Dispose()
+    $form.Dispose()
     $mutex.ReleaseMutex(); $mutex.Dispose()
 }

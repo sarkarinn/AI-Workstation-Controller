@@ -65,8 +65,12 @@ def main():
                 raw = r.read().decode("utf-8", "replace")
             if raw.lstrip().startswith("data:"):
                 raw = next((l[5:] for l in raw.splitlines() if l.startswith("data:")), "{}")
-            data = json.loads(raw) if raw.strip() else {}
-            ok, detail = judge(c.get("read", "ok"), data)
+            read = c.get("read", "ok")
+            if read == "ok":
+                ok, detail = True, "answered"
+            else:
+                data = json.loads(raw) if raw.strip() else {}
+                ok, detail = judge(read, data)
         except Exception as e:
             ok, detail = False, f"{type(e).__name__}: {str(e)[:200]}"
         steps.append({"name": c["name"], "ok": ok, "detail": detail, "seconds": round(time.time() - start, 1)})

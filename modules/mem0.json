@@ -1,0 +1,19 @@
+{
+    "id": "mem0",
+    "name": "Mem0",
+    "role": "long-term memory",
+    "about": "Long-term memory: facts the assistant keeps between chats, with a dashboard to see and delete them.",
+    "order": 2,
+    "column": "service",
+    "core": false,
+    "size": "about 2.5 GB",
+    "install": { "how": "script", "script": "stack/memory/Install-Mem0.ps1" },
+    "detect": { "container": "awc-memory-mem0" },
+    "health": { "url": "http://127.0.0.1:8888/auth/setup-status" },
+    "open": "http://localhost:3088",
+    "after_install": "Open the Mem0 dashboard (http://localhost:3088), create an API key, save it in a text file and run .\\Setup-AWC.ps1 -Mem0KeyFile <that file>.",
+    "wires": [
+        { "id": "mem0-ollama", "to": "ollama", "fixed": true, "title": "Mem0 and Ollama",
+          "summary": "Mem0 uses Ollama's small all-minilm model to find memories by meaning, not just by matching words." }
+    ]
+}

@@ -36,6 +36,29 @@ services:
       - "searxng-cache:/var/cache/searxng"
     networks: [awc-net]
 
+  # Voice (profile 'voice', installed from the Modules tab): Kokoro reads answers aloud for
+  # Open WebUI, on the CPU so the graphics card stays free for the model. Speech to text is
+  # Open WebUI's own faster-whisper. AWC starts and stops it with the rest once installed.
+  awc-voice-kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.8.1
+    container_name: awc-voice-kokoro
+    profiles: [voice]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8880:8880"]
+    cpus: 4
+    mem_limit: 3g
+    networks: [awc-net]
+  # Documents (profile 'docs', installed from the Modules tab): Docling reads PDF and Office files
+  # for Open WebUI, keeping tables and layout, on the CPU. AWC starts and stops it with the rest.
+  awc-docs-docling:
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.21.0
+    container_name: awc-docs-docling
+    profiles: [docs]
+    restart: unless-stopped
+    ports: ["127.0.0.1:5001:5001"]
+    cpus: 4
+    mem_limit: 4g
+    networks: [awc-net]
   awc-tool-server:
     build: ./tools
     image: awc-tools:1.0
@@ -45,6 +68,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      # look_at_screen asks this model about the picture of the screen.
+      AWC_MODEL: "${AWC_MODEL:-qwen3.5:9b}"
     secrets: [tools-key, vm-token, mem0-key, mcp-key]
     # Local only: OpenHands reaches the tools over MCP through this port.
     ports: ["127.0.0.1:${AWC_TOOLS_PORT:-8765}:8000"]

@@ -11,7 +11,9 @@ Tray (AI-Workstation-Tray.ps1) ──starts──> Workstation-Service.ps1 ─�
    │                                                         └──> docker compose (stack/compose.yaml, project "awc")
    ├──owns──> Workstation-Monitor.ps1 ──writes──> runtime/Workstation-*.json, runtime/host-activity.log
    │             └─ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
-   └──opens──> AWC-ControlPanel.ps1 (Wiring | Live activity | Health)
+   ├──loads──> AWC-WindowsActions.ps1 (Allow/Deny window; performs Windows actions)
+   └──hosts──> AWC-ControlPanel.ps1 (Status | Wiring | Live activity | Toolbox | Health | Modules)
+                   ├─ Set-AWCModule.ps1 ──> modules/*.json (list, install, start/stop Windows-program modules)
                    ├─ Set-AWCWiring.ps1 ──> wiring.json ──> Open WebUI (webui.db) + OpenHands (settings volume)
                    └─ Test-AWCHealth.ps1
 
@@ -21,7 +23,9 @@ OpenHands  ──MCP /mcp/<key>/<group>┴─> AWC tool server (127.0.0.1:8765 -
                                          ├─ awc-vm-nonpersistent-net (internal) ─> awc-vm-nonpersistent (read-only, tmpfs)
                                          ├─ Mem0 (host.docker.internal:8888)
                                          └─ runtime/signals: activity.log, vm-needed.json, leases/
-Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
+Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
+Open WebUI image button ──> tool server /image/v1 ──(unloads Ollama models)──> sd-server (Windows, 127.0.0.1:8190)
+Tool server /windows/* ──> runtime/signals/windows/<id>.json ──> tray asks Allow/Deny ──> <id>.answer.json
 ```
 
 **About the name.** "VM" is the user-facing name for the two locked-down Linux containers. They were called sandboxes until 6 December 2026, when the rename covered the tools, tray, robot text, compose services, volume and image. Windows 10 Home has no Hyper-V, so they are containers and not virtual machines.
@@ -36,6 +40,8 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
   - `start_fresh_non_persistent_vm`.
   - The functions: `clip_video`, `start_recording`, `recording_status`, `stop_recording`, `read_web_page` and `inspect_website`.
 - **Group `memory`:** `remember_fact` and `recall_facts`.
+- **Group `windows`:** `look_at_screen` (screenshot of the screen the mouse is on, or all screens, sent to Qwen's vision part), `open_program`, `list_windows_folder`, `read_windows_file`, `write_windows_file`, `read_clipboard`, `write_clipboard`. Each writes a request to `runtime/signals/windows/<id>.json` and waits up to 130 s for the tray's answer: 403 when denied, 408 when nobody answered.
+- **Image door** (not a tool): `/image/v1/models` and `/image/v1/images/generations`, OpenAI-style, for Open WebUI's Image button. It unloads every Ollama model, waits until Ollama reports none loaded, then forwards to sd-server. One picture at a time. sd-server refuses requests whose `Host` is not itself (DNS-rebinding guard; `--cors-origins` only covers `Origin`), so the tool server sends `Host: 127.0.0.1:8190`. `/image/v1/models` also asks sd-server, so it fails (503) when the Image maker is not running. Start a picture only when no OpenHands task is running: the swap unloads the model an agent is using.
 - Every call writes one JSONL event to `runtime/signals/activity.log`, with the fields at, source, module, label, action, detail and level. It also updates `activity.json`, which is the latest event, for the robot. MCP calls are tagged with the source "OpenHands".
 - A call to a VM that is off returns a plain message and writes `vm-needed.json`.
 - `/health` reports the version, the number of tools, both VMs and memory.
@@ -50,9 +56,11 @@ Open WebUI ──> SearXNG, Ollama (host.docker.internal:11434)
   - Page mode uses Playwright video, which has no sound.
   - Job ids are `rec-<stamp>-<hex>`. The recording holds an internet lease until it stops.
 - `browser.py`: Firefox through Playwright.
-  - Ads and trackers are blocked by `adblock` (adblock-rust) with EasyList, EasyPrivacy and uBlock filters baked into the image. Cosmetic hiding comes from the same engine. This is not the uBlock Origin extension itself.
+  - Ads and trackers are blocked by `adblock` (adblock-rust) with EasyList, EasyPrivacy and uBlock filters baked into the image. Cosmetic hiding comes from the same engine. uBlock Origin itself is also installed (see below).
   - Preferences switch off autoplay, notifications, geolocation, WebRTC and downloads, and turn on reduced motion.
   - `read` returns the accessibility tree (trimmed to 16k) and an optional screenshot.
+  - `browse` (tool `browse_web_page`) opens a page and then does up to 10 steps the way a person would: `click` a link or button by its words, `type` into a box found by its label or placeholder, `press` a key, `scroll`, `wait`. It returns what each step did and the last page's accessibility tree.
+  - **uBlock Origin** (pinned version and SHA-256 in the Dockerfile, saved as `/opt/awc/firefox/ublock_origin.xpi`) runs on top of the adblock-rust blocking. Playwright's Firefox build ignores enterprise policies (`policies.json` was tried and never loaded), so `open_browser()` launches a persistent context on a fresh throwaway profile with the `.xpi` in its `extensions/` folder and `extensions.autoDisableScopes=0`. `inspect` (`plain=True`) leaves it out so it still sees everything a site loads. Checked by reading the profile's `extensions.json`: active in the standard browser, absent in the plain one.
   - `inspect` records:
     - Redirects, including script redirects.
     - TLS details.
@@ -108,6 +116,28 @@ The Persistent VM never gets internet from the broker.
   - **OpenHands:** `openhands_wiring.py` runs in a throwaway `awc-vm:1.0` container (`--network none`, root) against the settings volume. It sets `mcp_config` and, on the active agent profile, `mcp_server_refs` and a `system_message_suffix` between `[AWC wiring]` markers. It makes `.before-awc-wiring` backups and keeps file ownership. OpenHands restarts only if something changed.
 - **Disconnect** removes exactly what Connect added: the tools, the instructions and the starters. **Status** checks each plug end to end: the connection exists, the tools are listed on the model and the server is reachable. For search, it checks that SearXNG returns results.
 
+### Modules (`modules/*.json`, `Set-AWCModule.ps1`)
+
+- One file per part: id, name, role, about, column (model/app/service), order, size, `install` (how: compose, script or link; services, profile, plug_in), `detect` (container, image, ollama, file or always), `health.url`, `open`, `after_install` and `wires` (each with from, to, optional fixed and a test). `modules/README.md` documents it.
+- The Wiring board, the Modules tab and Workstation-Service read these files, so a new module appears by itself.
+- A module behind a Compose profile (voice, docs) starts with AWC once installed, and Stop includes every module's profile. A module that is a Windows program has a `run` block (exe, args with `{root}`, dir); `Set-AWCModule.ps1 -Action StartPrograms/StopPrograms` starts it hidden with AWC and stops it, logging to `runtime/<id>.log`.
+- Installing plugs in the module's `plug_in` wires through `Set-AWCWiring.ps1 -Action Connect`.
+
+### Voice, documents and images
+
+- **Voice:** `awc-voice-kokoro` (kokoro-fastapi CPU v0.8.1, 4 CPUs, 3 GB cap). The plug `webui-voice` sets `audio.tts.*` to Kokoro and `audio.stt.engine` to "" (Open WebUI's own faster-whisper "base", on the CPU). A sentence takes about 3.7 s; Kokoro's audio was transcribed back exactly in 2.6 s.
+- **Documents:** `awc-docs-docling` (docling-serve-cpu v1.21.0, 4 CPUs, 4 GB cap). The plug `webui-docs` sets `rag.content_extraction_engine` to docling and `rag.docling_server_url`. A Word table came back as a Markdown table in 2 s; a 349 KB PDF with tables in 32 s.
+- **Image maker:** `stack/image/Install-ImageMaker.ps1` downloads stable-diffusion.cpp's Windows CUDA 12 build (it includes Pascal, sm_61) and Z-Image Turbo Q4_K with its Qwen3 4B text encoder (Q4_K_M) and the FLUX VAE, pinned by release tag or revision and checked by SHA-256, into `stack/image` (Git-ignored); stalled downloads resume. sd-server runs with `--offload-to-cpu --steps 8 --cfg-scale 1.0 --weight-residency-ttl 0 --vae-tiling`, so it holds no memory while idle. Without `--vae-tiling` the 1024×1024 decode asked for 7.7 GB on an 8 GB card and took 62 s instead of 13 s. The plug `webui-image` adds the image connection `awc-image` (`images.connections`), turns image generation on and sets the default image model. Ollama's own image generation is macOS-only, so it was not an option.
+
+### Windows actions (`AWC-WindowsActions.ps1`, loaded by the tray)
+
+- The tray's timer reads `runtime/signals/windows/*.json`, shows "AWC: the assistant asks first" with **Allow** and **Deny** (Deny has the focus, auto-deny after 2 minutes), performs the action on Allow and writes `<id>.answer.json`.
+- Paths must be inside the allowed folders (AWC Outputs, Documents, Desktop, Downloads, Pictures, or `config.json` `windows.allowed_folders`); the AWC folder is always refused, and a refused path is never put to the user as a question.
+- Screenshots are saved as `<id>.png` plus a JPEG at most 1568 px wide for the model; both are deleted after the answer unless the user asked to save it.
+
+### OpenHands context (`stack/wiring/openhands_wiring.py`)
+
+Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not know the window size, so on a long task its prompt reached 32K, the answer had no room and was cut off mid tool call: the agent said "Now I'll create the report" and stopped. In Michael's audit task on 6 December the prompt was 31,599 tokens and the answer 1,169, exactly 32,768 together. The wiring now sets the LLM profile's `max_input_tokens` to 28,672 and `max_output_tokens` to 4,096, matches `num_ctx`/`num_predict`, sets the summarising condenser's `max_tokens` to 20,000, and adds a working rule to the agent's instructions (do it in the same reply; write long files in parts; keep command output short). A 48K window was measured and rejected: about 27% slower, because more of the model moves off the graphics card.
 ### Health (`Test-AWCHealth.ps1`)
 
 - The checks run in order:
@@ -145,12 +175,12 @@ The Persistent VM never gets internet from the broker.
 | awc-websearch-searxng | SearXNG web search |
 | awc-tool-server | AWC tools, OpenAPI and MCP (127.0.0.1:8765) |
 | awc-vm-persistent / awc-vm-nonpersistent | The two VMs, Compose profile `vm`, off until switched on or leased |
-| awc-memory-mem0 / awc-memory-dashboard / awc-memory-database | Mem0, its dashboard and its Postgres database, in Compose project `awc-memory`. The service files are in `E:\AI-Lab-Setup\mem0-dashboard-pilot\server`, and `stack/memory/mem0.override.yaml` adds the names, ports and the existing database volume |
-| awc-coding-openhands | OpenHands |
+| awc-memory-mem0 / awc-memory-dashboard / awc-memory-database | Mem0, its dashboard and its Postgres database, in Compose project `awc-memory`, from `stack/memory/compose.yaml`. `Install-Mem0.ps1` fetches Mem0's source into `stack/memory/mem0-src` (Git-ignored) and applies `awc-mem0.patch`; the existing database volume is reused (`stack/memory/.env`) |
+| awc-coding-openhands | OpenHands (recipe for a fresh PC: `stack/openhands/compose.yaml`; the running container was made by hand earlier and is unchanged) |
 
 The old volume `awc-sandbox-home` is kept as a backup of the VM files from before the rename. It can be deleted once Michael is happy. Docker's VM is capped at 8 GB in `%USERPROFILE%\.wslconfig`.
 
-## Maturity (6 December 2026)
+## Maturity (7 December 2026)
 
 | Capability | Level | Evidence |
 |---|---|---|
@@ -170,6 +200,14 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | Update mechanism | Prototype | Check-only run works; the install and rollback paths have not been exercised |
 | Clean-PC setup | Prototype | `Setup-AWC.ps1` reruns cleanly here; not tried on a fresh Windows install |
 | Tray timer crash | Unresolved | `PipelineStoppedException` seen once in November and not since |
+| Documents (Docling) | Functional | A Word table came back as a Markdown table in 2.1 s; a 349 KB PDF in 32 s; the webui-docs wire test passes |
+| Image maker | Functional | 1024×1024 Z-Image Turbo picture in 77 s through the tool server (61 s drawing, 13 s decoding with VAE tiling, 140 s without); Qwen moved out first and the card empty afterwards |
+| Vision (pictures in chat) | Functional | Qwen 3.5 9B described a drawn test picture correctly in 14.5 s |
+| browse_web_page | Functional | A Wikipedia search typed, submitted and read in 12 s, 8 items blocked |
+| uBlock Origin in the VMs | Functional | Active in every standard Firefox profile, absent for `inspect`; BBC News read through it in 18 s |
+| OpenHands long tasks | Prototype | The condenser now fires at 20K and the audit task runs well past the old 32K wall; a finished report is still to be seen (see HISTORY) |
+| Windows actions | Prototype | Tools listed and wired; the live screen test needs Michael to press Allow himself |
+| Modules | Functional | Docs and Image maker added from module files; Windows programs start and stop with AWC |
 
 ## Conventions
 
@@ -181,8 +219,11 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 
 ## Next
 
-1. A real OpenHands task that uses a VM and memory through MCP.
-2. More functions in the same style (Michael: "There are SO many things it could do in this genre alone").
-3. A performance graph in the control panel.
-4. A turn-based game the assistant can play, as the first game step.
-5. A clean-PC install test, then mark setup Functional.
+1. See a full OpenHands audit end with its report written, then mark long tasks Functional. Remove the dead `project-memory-pilot` MCP server from OpenHands' settings (nothing listens on port 3089, so it fails to connect on every start).
+2. Backups: restic (or Kopia) snapshots of the irreplaceable data (about 100 MB) to an external disk. Proposed, not built; see HISTORY.
+3. ntfy notifications and n8n automations as modules.
+4. A smaller Qwen 4 once one fits the 8 GB card with room for 32K context.
+5. More functions in the same style (Michael: "There are SO many things it could do in this genre alone").
+6. A performance graph in the control panel.
+7. A turn-based game the assistant can play, as the first game step.
+8. A clean-PC install test, then mark setup Functional.

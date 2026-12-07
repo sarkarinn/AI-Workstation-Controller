@@ -3,6 +3,7 @@
   browser.py read    URL [--screenshot]   read a page as the accessibility tree (headings, links, text)
   browser.py inspect URL                  open an untrusted site and report what it does
   browser.py media   URL                  list the video and audio streams a page plays
+  browser.py browse  URL --steps JSON     open a page, then click, type, press keys and scroll, and read the result
 
 Firefox runs headless with reduced motion, no autoplay, no notifications, no location,
 no WebRTC and no downloads. Ads and trackers are blocked at the network level with the
@@ -57,14 +58,29 @@ def check_url(url: str) -> str:
     return url
 
 
-def open_browser(p, record_dir: Path | None = None, size=(1366, 900)):
-    browser = p.firefox.launch(headless=True, firefox_user_prefs=FIREFOX_PREFS)
+UBLOCK_XPI = Path("/opt/awc/firefox/ublock_origin.xpi")
+UBLOCK_ID = "uBlock0@raymondhill.net"
+
+
+def open_browser(p, record_dir: Path | None = None, size=(1366, 900), plain=False):
+    """Firefox with uBlock Origin, in a fresh throwaway profile. Playwright's Firefox ignores
+    enterprise policies, so the add-on is put straight into the profile's extensions folder.
+    plain=True leaves it out, so 'inspect' sees everything a site really tries to load.
+    Returns (closer, context); both are the same persistent context."""
+    import atexit, shutil, tempfile
+    profile = Path(tempfile.mkdtemp(prefix="awc-firefox-"))
+    atexit.register(shutil.rmtree, profile, True)
+    prefs = dict(FIREFOX_PREFS)
+    if not plain and UBLOCK_XPI.exists():
+        (profile / "extensions").mkdir()
+        shutil.copy(UBLOCK_XPI, profile / "extensions" / f"{UBLOCK_ID}.xpi")
+        prefs.update({"extensions.autoDisableScopes": 0, "extensions.enabledScopes": 15})
     options = dict(accept_downloads=False, reduced_motion="reduce", service_workers="block",
                    viewport={"width": size[0], "height": size[1]}, locale="en-GB", java_script_enabled=True)
     if record_dir:
         options.update(record_video_dir=str(record_dir), record_video_size={"width": size[0], "height": size[1]})
-    context = browser.new_context(**options)
-    return browser, context
+    context = p.firefox.launch_persistent_context(str(profile), headless=True, firefox_user_prefs=prefs, **options)
+    return context, context
 
 
 def add_blocker(context, engine, counter: dict):
@@ -141,6 +157,107 @@ def cmd_read(url: str, screenshot: bool):
     emit(result)
 
 
+def page_tree(page, limit=16000):
+    try:
+        tree = page.locator("body").aria_snapshot(timeout=15000)
+    except Exception:
+        tree = page.inner_text("body")[:20000]
+    if len(tree) > limit:
+        tree = tree[:limit] + "\n... [page continues; scroll, or follow a link]"
+    return tree
+
+
+def find_target(page, name: str, kinds=("link", "button", "tab", "menuitem", "checkbox", "radio", "option")):
+    """What a person would call it: a link or button by its words, else any visible text."""
+    for kind in kinds:
+        loc = page.get_by_role(kind, name=name)
+        if loc.count():
+            return loc.first
+    loc = page.get_by_text(name)
+    return loc.first if loc.count() else None
+
+
+def find_field(page, name: str):
+    if name:
+        for loc in (page.get_by_label(name), page.get_by_placeholder(name),
+                    page.get_by_role("searchbox", name=name), page.get_by_role("textbox", name=name),
+                    page.get_by_role("combobox", name=name)):
+            if loc.count():
+                return loc.first
+    for kind in ("searchbox", "textbox", "combobox"):
+        loc = page.get_by_role(kind)
+        if loc.count():
+            return loc.first
+    return None
+
+
+def cmd_browse(url: str, steps: list, screenshot: bool):
+    """Several steps on one page, the way a person uses a site: click 'Next', type into 'Search',
+    press Enter. Each step is one of {"click": words}, {"type": text, "into": field words},
+    {"press": key}, {"scroll": "down"|"up"}, {"wait": seconds}. Ad-blocking stays on throughout."""
+    from playwright.sync_api import sync_playwright
+    engine = ad_engine()
+    counter = {}
+    done = []
+    with sync_playwright() as p:
+        browser, context = open_browser(p)
+        add_blocker(context, engine, counter)
+        page = context.new_page()
+        page.on("dialog", lambda d: d.dismiss())
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        except Exception as e:
+            browser.close()
+            fail(f"The page did not load: {str(e).splitlines()[0][:200]}")
+        settle(page)
+        hide_ads(page, engine)
+        for i, step in enumerate(steps[:10], 1):
+            if not isinstance(step, dict):
+                done.append(f"{i}. skipped: not a step"); continue
+            try:
+                if "click" in step:
+                    target = find_target(page, str(step["click"]))
+                    if not target:
+                        done.append(f"{i}. could not find '{step['click']}' to click; stopped here"); break
+                    target.click(timeout=10000)
+                    done.append(f"{i}. clicked '{step['click']}'")
+                elif "type" in step:
+                    field = find_field(page, str(step.get("into") or ""))
+                    if not field:
+                        done.append(f"{i}. found no box to type into; stopped here"); break
+                    field.fill(str(step["type"])[:500], timeout=10000)
+                    done.append(f"{i}. typed into {step.get('into') or 'the first box'}")
+                elif "press" in step:
+                    page.keyboard.press(str(step["press"])[:30])
+                    done.append(f"{i}. pressed {step['press']}")
+                elif "scroll" in step:
+                    page.mouse.wheel(0, -900 if str(step["scroll"]).lower() == "up" else 900)
+                    done.append(f"{i}. scrolled {step['scroll']}")
+                elif "wait" in step:
+                    page.wait_for_timeout(int(min(float(step["wait"]), 15) * 1000))
+                    done.append(f"{i}. waited {step['wait']} s")
+                else:
+                    done.append(f"{i}. skipped: unknown step {list(step)[:1]}")
+                    continue
+                settle(page, 1.5)
+                if host(page.url):
+                    check_url(page.url)
+                hide_ads(page, engine)
+            except Exception as e:
+                done.append(f"{i}. failed: {str(e).splitlines()[0][:160]}; stopped here")
+                break
+        result = {"ok": True, "url": page.url, "title": page.title(), "steps": done,
+                  "ads_and_trackers_blocked": counter.get("blocked", 0), "accessibility_tree": page_tree(page)}
+        if screenshot:
+            job = new_job_dir("page")
+            shot = job / f"{safe_name(page.title() or host(page.url), 'page')}.png"
+            page.screenshot(path=str(shot), full_page=False)
+            result["screenshot"] = deliver(shot, "Screenshots")
+            cleanup(job)
+        browser.close()
+    emit(result)
+
+
 SUSPICIOUS_JS = r"\beval\(|\batob\(|unescape\(|String\.fromCharCode|document\.write\(|\\x[0-9a-f]{2}\\x[0-9a-f]{2}"
 PAGE_FACTS = """() => {
   const forms = [...document.forms].map(f => ({action: f.action || location.href, method: (f.method||'get').toLowerCase(),
@@ -167,7 +284,7 @@ def cmd_inspect(url: str):
     requests, failed, downloads, popups, dialogs, console_errors = [], [], [], [], [], 0
     started = time.time()
     with sync_playwright() as p:
-        browser, context = open_browser(p)
+        browser, context = open_browser(p, plain=True)
         page = context.new_page()
         context.on("page", lambda pg: popups.append(pg.url or "(blank)"))
 
@@ -396,6 +513,10 @@ def record_page(url: str, seconds: int, out_dir: Path, stop_file: Path) -> Path:
         context.close()
         path = Path(video.path()) if video else None
         browser.close()
+    # The profile's own first blank tab is recorded too; only the page's video is kept.
+    for other in out_dir.glob("*.webm"):
+        if path and other != path:
+            other.unlink(missing_ok=True)
     if not path or not path.exists():
         raise RuntimeError("Firefox did not produce a recording.")
     return path
@@ -403,14 +524,21 @@ def record_page(url: str, seconds: int, out_dir: Path, stop_file: Path) -> Path:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["read", "inspect", "media"])
+    ap.add_argument("command", choices=["read", "inspect", "media", "browse"])
     ap.add_argument("url")
     ap.add_argument("--screenshot", action="store_true")
+    ap.add_argument("--steps", default="[]")
     a = ap.parse_args()
     target = check_url(a.url)
     try:
         if a.command == "read":
             cmd_read(target, a.screenshot)
+        elif a.command == "browse":
+            try:
+                steps = json.loads(a.steps)
+            except ValueError:
+                fail("The steps were not valid JSON.")
+            cmd_browse(target, steps if isinstance(steps, list) else [], a.screenshot)
         elif a.command == "inspect":
             cmd_inspect(target)
         else:
