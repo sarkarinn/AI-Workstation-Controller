@@ -32,7 +32,10 @@ CONDENSE_AT = 20000      # summarise older steps once the prompt passes this
 HABITS = ("Working rules: every reply either calls a tool or finishes the task; never end a reply by saying "
           "what you will do next, do it in the same reply. Write a long file (a report) in parts: create it with "
           "the first section, then add each further section with a separate edit, each under about 150 lines. "
-          "Keep command output short (head, tail, grep) so the conversation does not fill up.")
+          "Keep command output short (head, tail, grep) so the conversation does not fill up. "
+          "When the task asks for a report or file, create it within your first 10 steps from what you already "
+          "know, then add to it as you find more; stop exploring once every part of the request is covered, "
+          "and never run the same check twice.")
 START, END = "[AWC wiring]", "[/AWC wiring]"
 DESCRIPTIONS = {"awc-vm": "AWC VMs and functions (video, recording, web pages, site checks)",
                 "awc-memory": "AWC long-term memory (Mem0)",

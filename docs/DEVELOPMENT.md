@@ -213,7 +213,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | Vision (pictures in chat) | Functional | Qwen 3.5 9B described a drawn test picture correctly in 14.5 s |
 | browse_web_page | Functional | A Wikipedia search typed, submitted and read in 12 s, 8 items blocked |
 | uBlock Origin in the VMs | Functional | Active in every standard Firefox profile, absent for `inspect`; BBC News read through it in 18 s |
-| OpenHands long tasks | Prototype | The condenser now fires at 20K and the audit task runs well past the old 32K wall; a finished report is still to be seen (see HISTORY) |
+| OpenHands long tasks | Prototype | No more cut-offs: 150 steps with the prompt at most 23.5K. Still no finished audit report: one run explored until the step limit, the next confused the VM tool's `timeout_seconds` with `terminal` and was stopped as stuck (see HISTORY) |
 | Windows actions | Prototype | Tools listed and wired; the live screen test needs Michael to press Allow himself |
 | Backups | Functional | Two snapshots to H:\AWC Backups (21 MB, then 0.6 MB); a test restore opened cleanly; not yet run from a real start |
 | Modules | Functional | Docs and Image maker added from module files; Windows programs start and stop with AWC |
