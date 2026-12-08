@@ -31,15 +31,15 @@ You need Windows 10 or 11, an NVIDIA graphics card with 8 GB (for the model), 16
 1. Download AWC: on GitHub press **Code**, then **Download ZIP**, and unzip it to a folder of your own (for example `D:\AWC`).
 2. Install [Docker Desktop](https://docs.docker.com/desktop/) (it may ask to install WSL and restart Windows). Start it and wait for "Engine running".
 3. Install [Ollama](https://ollama.com/download).
-4. Right-click **Setup-AWC.ps1** and choose **Run with PowerShell**. It checks Docker and Ollama, sets Ollama to a 32K context, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts Open WebUI, search and the tools, wires them together and runs the health checks. It is safe to run again.
+4. Double-click **Setup-AWC.cmd** (Windows may say it protected your PC: choose **More info**, then **Run anyway**). It unblocks the downloaded files and checks Docker and Ollama, sets Ollama to a 32K context, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts Open WebUI, search and the tools, wires them together and runs the health checks. It is safe to run again.
 5. Open http://localhost:3000 and create your account (the first one is the admin).
 6. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area; double-click it for the control panel, and press **Repair** on the Wiring tab.
 7. Optional parts, from the control panel's **Modules** tab with **Install**: Mem0 (memory), OpenHands (coding), Voice, Documents, Image maker. Two need one step by hand afterwards, which the Modules tab also shows:
-   - **Mem0:** open its dashboard (http://localhost:3088), create an API key, save it in a text file and run `.\Setup-AWC.ps1 -Mem0KeyFile <that file>`.
+   - **Mem0:** open its dashboard (http://localhost:3088), create an API key, save it in a text file and run `Setup-AWC.cmd -Mem0KeyFile <that file>` in a Command Prompt in the AWC folder.
    - **OpenHands:** open http://localhost:3001 and add an LLM profile named `awc-local-qwen-coding` (model `ollama_chat/qwen3.5:9b`, base URL `http://host.docker.internal:11434`, any API key), then press **Repair** on the Wiring tab. AWC sets its context limits and tools.
 8. Backups: add `"backup": { "destination": "X:\\AWC Backups" }` to `config.json`, with the letter of an external disk (see Daily use).
 
-To check another PC or Windows account first, run `.\Setup-AWC.ps1 -Verify`. It changes nothing and lists what is missing.
+To check another PC or Windows account first, run `Setup-AWC.cmd -Verify`. It changes nothing and lists what is missing.
 
 ## What to say to it
 
@@ -94,7 +94,7 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 
 | File | Purpose |
 |---|---|
-| `Setup-AWC.ps1` | Setup and repair; `-Verify` checks without changing anything |
+| `Setup-AWC.cmd` / `Setup-AWC.ps1` | Setup and repair (double-click the .cmd); `-Verify` checks without changing anything |
 | `Launch-AI-Workstation.vbs` | Starts the tray (first run creates `config.json`) |
 | `AI-Workstation-Tray.ps1` | Tray icon, status window and menus |
 | `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, toolbox, health |
