@@ -32,6 +32,7 @@ DOCLING = "http://awc-docs-docling:5001"
 DOCS = {"rag.content_extraction_engine": "docling", "rag.docling_server_url": DOCLING}
 # The image plug: Open WebUI's Image button goes to the AWC tool server, which swaps Qwen out of
 # the graphics card and has stable-diffusion.cpp (the Image maker, a Windows program) draw.
+ENGINE = "http://host.docker.internal:11435/v1"
 IMAGE_ID = "awc-image"
 IMAGE_MODEL = "z-image-turbo"
 
@@ -153,7 +154,25 @@ def apply(args):
     if not get_config(c, "ui.default_models", ""):
         set_config(c, "ui.default_models", args["model"])
         restart = True
-    search = bool(args["plugs"].get("search"))
+    # The model comes from AWC's engine (llama-swap in front of llama.cpp) as an OpenAI-style
+    # connection. Ollama's connection is switched off; other OpenAI-style connections are kept.
+    urls = list(get_config(c, "openai.api_base_urls", []) or [])
+    keys = list(get_config(c, "openai.api_keys", []) or [])
+    keys += [""] * (len(urls) - len(keys))
+    if ENGINE not in urls:
+        default = "https://api.openai.com/v1"
+        if urls == [default] and not keys[0]:  # Open WebUI's unused placeholder
+            urls, keys = [], []
+        urls.append(ENGINE)
+        keys.append("local")
+        set_config(c, "openai.api_base_urls", urls)
+        set_config(c, "openai.api_keys", keys[:len(urls)])
+        restart = True
+    for key, value in (("openai.enable", True), ("ollama.enable", False)):
+        if get_config(c, key, None) != value:
+            set_config(c, key, value)
+            restart = True
+    search =bool(args["plugs"].get("search"))
     if bool(get_config(c, "web.search.enable", False)) != search:
         set_config(c, "web.search.enable", search)
         restart = True

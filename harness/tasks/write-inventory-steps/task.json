@@ -1,0 +1,14 @@
+{
+  "id": "write-inventory-steps",
+  "kind": "the write-inventory job, cut into prepared steps",
+  "prompt": "scripts/inventory.gd is started for you: the storage, _init and the function headers are there, with notes on what each must do (the full description is docs/inventory-spec.md). We will fill it in one step at a time. Only change scripts/inventory.gd.",
+  "stages": [
+    {"prompt": "Write count() and slot(). Run the tests, then call finish.", "test": "steps/step1.gd"},
+    {"prompt": "Write add(). Run the tests, then call finish.", "test": "steps/step2.gd"},
+    {"prompt": "Write remove(). Run the tests, then call finish.", "test": "steps/step3.gd"}
+  ],
+  "retries": 1,
+  "needs_write": true,
+  "max_steps": 40,
+  "max_minutes": 15
+}

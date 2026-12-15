@@ -18,26 +18,11 @@ function Invoke-DockerCheck {
 }
 
 try {
-    $command = Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    $ollamaExe = if ($command) { $command.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' }
-    if (-not (Test-Path -LiteralPath $ollamaExe -PathType Leaf)) {
-        $choice = Show-LaunchMessage 'Ollama was not found. Select Yes to browse for ollama.exe, No to open the installation guide, or Cancel to exit.' 'YesNoCancel'
-        if ($choice -eq 'No') { Start-Process 'https://docs.ollama.com/windows'; return }
-        if ($choice -ne 'Yes') { return }
-        $picker = New-Object Windows.Forms.OpenFileDialog
-        try {
-            $picker.Title = 'Locate ollama.exe'
-            $picker.Filter = 'Ollama executable (ollama.exe)|ollama.exe'
-            if ($picker.ShowDialog() -ne 'OK') { return }
-            if ($picker.SafeFileName -ine 'ollama.exe') { throw 'Select ollama.exe.' }
-            $ollamaExe = $picker.FileName
-        } finally { $picker.Dispose() }
-    }
-
-    $models = $env:OLLAMA_MODELS
-    if (-not $models) { $models = Join-Path $env:USERPROFILE '.ollama\models' }
-    $models = [Environment]::ExpandEnvironmentVariables($models)
-    $docker = Get-Command docker.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    # The model engine (llama.cpp behind llama-swap) is installed by Setup-AWC.cmd into stack\llama.
+    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stack\llama\bin\llama-swap.exe') -PathType Leaf)) {
+        Show-LaunchMessage 'The model engine (llama.cpp) is not installed yet. Double-click Setup-AWC.cmd, then launch the controller again.' 'OK' | Out-Null
+        return
+    }    $docker = Get-Command docker.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $docker) {
         if ((Show-LaunchMessage 'Docker Desktop is required. Open the Windows installation guide?' 'YesNo') -eq 'Yes') {
             Start-Process 'https://docs.docker.com/desktop/setup/install/windows-install/'
@@ -68,9 +53,8 @@ try {
         $ports[$name] = $hostPorts[0]
     }
 
-    [IO.Directory]::CreateDirectory($models) | Out-Null
     $settings = [ordered]@{
-        ollama = [ordered]@{ executable = $ollamaExe; models = $models; host = '127.0.0.1'; port = 11434 }
+        engine = 'llamacpp'
         docker = [ordered]@{ webui_container = 'awc-chat-openwebui'; searxng_container = 'awc-websearch-searxng' }
         interface = [ordered]@{ webui_port = $ports['awc-chat-openwebui']; searxng_port = $ports['awc-websearch-searxng'] }
         monitor = [ordered]@{ interval_seconds = 5 }

@@ -34,3 +34,6 @@ stack/image/output/
 
 # restic for Windows, fetched by Backup-AWC.ps1
 tools/restic/
+stack/llama/bin/
+stack/llama/models/
+stack/llama/downloads/

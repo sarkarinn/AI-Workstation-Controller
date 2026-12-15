@@ -7,7 +7,7 @@ The governing practice follows the Creative Director's directive: accessibility 
 ## How it fits together
 
 ```
-Tray (AI-Workstation-Tray.ps1) â”€â”€startsâ”€â”€> Workstation-Service.ps1 â”€â”€> Ollama (Windows, 127.0.0.1:11434)
+Tray (AI-Workstation-Tray.ps1) â”€â”€startsâ”€â”€> Workstation-Service.ps1 â”€â”€> llama-swap + llama.cpp (Windows, 127.0.0.1:11435, started as the llamacpp module)
    â”‚                                                         â””â”€â”€> docker compose (stack/compose.yaml, project "awc")
    â”œâ”€â”€ownsâ”€â”€> Workstation-Monitor.ps1 â”€â”€writesâ”€â”€> runtime/Workstation-*.json, runtime/host-activity.log
    â”‚             â””â”€ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
@@ -23,8 +23,8 @@ OpenHands  â”€â”€MCP /mcp/<key>/<group>â”´â”€> AWC tool serve
                                          â”œâ”€ awc-vm-nonpersistent-net (internal) â”€> awc-vm-nonpersistent (read-only, tmpfs)
                                          â”œâ”€ Mem0 (host.docker.internal:8888)
                                          â””â”€ runtime/signals: activity.log, vm-needed.json, leases/
-Open WebUI â”€â”€> SearXNG, Ollama (host.docker.internal:11434), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
-Open WebUI image button â”€â”€> tool server /image/v1 â”€â”€(unloads Ollama models)â”€â”€> sd-server (Windows, 127.0.0.1:8190)
+Open WebUI â”€â”€> SearXNG, the model engine (host.docker.internal:11435/v1, OpenAI-style), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
+Open WebUI image button â”€â”€> tool server /image/v1 â”€â”€(has llama-swap unload the model)â”€â”€> sd-server (Windows, 127.0.0.1:8190)
 Tool server /windows/* â”€â”€> runtime/signals/windows/<id>.json â”€â”€> tray asks Allow/Deny â”€â”€> <id>.answer.json
 ```
 
@@ -41,7 +41,7 @@ Tool server /windows/* â”€â”€> runtime/signals/windows/<id>.json â”
   - The functions: `clip_video`, `start_recording`, `recording_status`, `stop_recording`, `read_web_page` and `inspect_website`.
 - **Group `memory`:** `remember_fact` and `recall_facts`.
 - **Group `windows`:** `look_at_screen` (screenshot of the screen the mouse is on, or all screens, sent to Qwen's vision part), `open_program`, `list_windows_folder`, `read_windows_file`, `write_windows_file`, `read_clipboard`, `write_clipboard`. Each writes a request to `runtime/signals/windows/<id>.json` and waits up to 130 s for the tray's answer: 403 when denied, 408 when nobody answered.
-- **Image door** (not a tool): `/image/v1/models` and `/image/v1/images/generations`, OpenAI-style, for Open WebUI's Image button. It unloads every Ollama model, waits until Ollama reports none loaded, then forwards to sd-server. One picture at a time. sd-server refuses requests whose `Host` is not itself (DNS-rebinding guard; `--cors-origins` only covers `Origin`), so the tool server sends `Host: 127.0.0.1:8190`. `/image/v1/models` also asks sd-server, so it fails (503) when the Image maker is not running. Start a picture only when no OpenHands task is running: the swap unloads the model an agent is using.
+- **Image door** (not a tool): `/image/v1/models` and `/image/v1/images/generations`, OpenAI-style, for Open WebUI's Image button. It has llama-swap unload every model (`POST /api/models/unload`), waits until `/running` is empty, then forwards to sd-server. One picture at a time. sd-server refuses requests whose `Host` is not itself (DNS-rebinding guard; `--cors-origins` only covers `Origin`), so the tool server sends `Host: 127.0.0.1:8190`. `/image/v1/models` also asks sd-server, so it fails (503) when the Image maker is not running. Start a picture only when no OpenHands task is running: the swap unloads the model an agent is using.
 - Every call writes one JSONL event to `runtime/signals/activity.log`, with the fields at, source, module, label, action, detail and level. It also updates `activity.json`, which is the latest event, for the robot. MCP calls are tagged with the source "OpenHands".
 - A call to a VM that is off returns a plain message and writes `vm-needed.json`.
 - `/health` reports the version, the number of tools, both VMs and memory.
@@ -95,7 +95,7 @@ The Persistent VM never gets internet from the broker.
 
 ### Wiring board (`wiring.json`, `Set-AWCWiring.ps1`, `stack/wiring/`)
 
-- The control panel draws the board from a fixed list of links (`$wires` in `AWC-ControlPanel.ps1`): five plugs plus three built-in wires to Ollama (`webui-ollama`, `openhands-ollama`, `mem0-ollama`). A pair not in the list has no wire and cannot be drawn. While dragging, only boxes that can take a wire from the dragged box are highlighted.
+- The control panel draws the board from a fixed list of links (`$wires` in `AWC-ControlPanel.ps1`): five plugs plus three built-in wires to the model engine (`webui-model`, `openhands-model`, `mem0-model`). A pair not in the list has no wire and cannot be drawn. While dragging, only boxes that can take a wire from the dragged box are highlighted.
 - `Set-AWCWiring.ps1 -Action Test -Plug <wire>` copies `stack/wiring/probe.py` into the app's own container (Open WebUI, OpenHands or Mem0) and makes the same calls the app makes: it lists the tools, runs `echo` in the Non-Persistent VM if it is on, searches memory or SearXNG, and checks the model or embedding in Ollama.
 
 - `wiring.json` holds:
@@ -137,7 +137,7 @@ The Persistent VM never gets internet from the broker.
 
 ### OpenHands context (`stack/wiring/openhands_wiring.py`)
 
-Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not know the window size, so on a long task its prompt reached 32K, the answer had no room and was cut off mid tool call: the agent said "Now I'll create the report" and stopped. In Michael's audit task on 6 December the prompt was 31,599 tokens and the answer 1,169, exactly 32,768 together. The wiring now sets the LLM profile's `max_input_tokens` to 28,672 and `max_output_tokens` to 4,096, matches `num_ctx`/`num_predict`, sets the summarising condenser's `max_tokens` to 20,000, and adds a working rule to the agent's instructions (do it in the same reply; write long files in parts; keep command output short). A 48K window was measured and rejected: about 27% slower, because more of the model moves off the graphics card.
+The model's context window (`--ctx-size`; Ollama's `num_ctx` before the switch) holds the prompt and the answer together. OpenHands did not know the window size, so on a long task its prompt reached 32K, the answer had no room and was cut off mid tool call: the agent said "Now I'll create the report" and stopped. In Michael's audit task on 6 December the prompt was 31,599 tokens and the answer 1,169, exactly 32,768 together. The wiring now sets the LLM profile's `max_input_tokens` to 28,672 and `max_output_tokens` to 4,096, matches `num_ctx`/`num_predict`, sets the summarising condenser's `max_tokens` to 20,000, and adds a working rule to the agent's instructions (do it in the same reply; write long files in parts; keep command output short). A 48K window was measured and rejected: about 27% slower, because more of the model moves off the graphics card.
 ### Backups (`Backup-AWC.ps1`)
 
 - restic 0.19.1 for Windows, fetched into `tools/restic` (Git-ignored) on first use and checked by SHA-256. It runs natively, not in Docker: Docker Desktop kept a stale mount of the USB backup disk after it slept ("mkdir /run/desktop/mnt/host/h: file exists") and every backup failed until Docker restarted. Repository: `config.json` `backup.destination` (no default, since drive letters differ per PC; H:\AWC Backups on the development PC). Password `stack/secrets/backup-password.txt` (made on first run).
@@ -149,7 +149,7 @@ Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not k
 ### Health (`Test-AWCHealth.ps1`)
 
 - The checks run in order:
-  1. Base: Docker, Ollama, the model, the embedding model, the context size, the GPU split and nvidia-smi.
+  1. Base: Docker, the model engine (llama-swap), the model, the embedding model, the context size, the GPU split and nvidia-smi.
   2. Modules: Open WebUI, SearXNG results, the tool server and Mem0.
   3. VMs: the image and each VM.
   4. Each plug.
@@ -173,7 +173,7 @@ Ollama's `num_ctx` holds the prompt and the answer together. OpenHands did not k
 - The toolbox is the user's list `stack/vm/toolbox.txt`: `apt` and `pip` lines are installed by `stack/vm/bin/install-toolbox`, `core` lines only document the core layer. `awc-tools` prints it; the control panel's Toolbox tab shows and edits it. `Set-AWCVM.ps1 -Action Rebuild` builds the image (log in `runtime/vm-build.log`) and recreates both VMs; editing the list only rebuilds from the toolbox layer on. GUI programs run under `xvfb-run`.
 - Models: only `qwen3.5:9b` (chat) and `all-minilm:22m` (Mem0 embeddings, 384 dimensions) are kept. OpenHands has the single profile `awc-local-qwen-coding`.
 - Secrets are in `stack/secrets` (Git-ignored), created by `Setup-AWC.ps1`: `tools-key`, `vm-token`, `mem0-key`, `mcp-key` and `webui.env`. The VM agent holds only its own token. The Mem0 key lives only in the tool server.
-- `Setup-AWC.ps1 -Verify` is check-only. It covers the account, RAM, disk, folders, Docker access (including membership of `docker-users`), containers, the image, `.wslconfig`, Ollama, the configuration, keys and ports.
+- `Setup-AWC.ps1 -Verify` is check-only. It covers the account, RAM, disk, folders, Docker access (including membership of `docker-users`), containers, the image, `.wslconfig`, the model engine, the configuration, keys and ports.
 
 ## Container names
 
@@ -216,6 +216,9 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | OpenHands long tasks | Prototype | No more cut-offs: 150 steps with the prompt at most 23.5K. Still no finished audit report: one run explored until the step limit, the next confused the VM tool's `timeout_seconds` with `terminal` and was stopped as stuck (see HISTORY) |
 | Windows actions | Prototype | Tools listed and wired; the live screen test needs Michael to press Allow himself |
 | Backups | Functional | Two snapshots to H:\AWC Backups (21 MB, then 0.6 MB); a test restore opened cleanly; not yet run from a real start |
+| Model engine (llama.cpp + llama-swap) | Functional | Installed from pinned, checksummed downloads; 29 tokens a second; Open WebUI, Mem0 and the end-to-end tool test work through it (13 s). OpenHands moved over but not yet run on it |
+| Work orders | Prototype | Runner tested end to end in the cloud with a scripted model (retry path, refused writes, patch, read-only project); first real job ran live twice on 2026-12-15 (001 and 002-kit-warnings): the runner, check and read-only project held up, but the local model passed neither (memory full after 14 steps, then stuck repeating one call after 7) |
+| Reliability harness | Prototype | 80 graded runs of Qwen 3.5 9B on four Godot tasks; graders checked against known-good answers; no cloud comparison yet |
 | Modules | Functional | Docs and Image maker added from module files; Windows programs start and stop with AWC |
 
 ## Conventions

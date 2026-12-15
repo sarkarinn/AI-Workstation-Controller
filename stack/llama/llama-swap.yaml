@@ -1,0 +1,50 @@
+# llama-swap settings for AWC's model engine (llama.cpp's llama-server).
+# AWC starts llama-swap from stack\llama, so the paths below are relative to that folder.
+# Apps talk to http://127.0.0.1:11435/v1 (OpenAI-style API); llama-swap starts the right
+# llama-server on demand and stops it after it has been idle for `ttl` seconds.
+#
+# Settings carried over from the Ollama tuning (docs/HISTORY-2026-12.md, item 1):
+#   32K context, flash attention, q8_0 KV cache, 4,096-token replies. Thinking is on by default, as it
+#   was on Ollama: without it Qwen skipped tools it was told to use (the health check's memory test went
+#   from 4/4 to 0/4). Agent steps (OpenHands, the harness) turn it off per request.
+# One slot (-np 1) so a single request gets the whole 32K window.
+
+healthCheckTimeout: 300
+logLevel: info
+# Copy llama-server's own output into AWC's log too (runtime\llamacpp.log), for diagnosis.
+logToStdout: "proxy,upstream"
+startPort: 11500
+globalTTL: 0
+
+models:
+  "qwen3.5:9b":
+    name: "Qwen 3.5 9B"
+    cmd: >-
+      bin/llama-server.exe --host 127.0.0.1 --port ${PORT}
+      --model models/Qwen3.5-9B-Q4_K_M.gguf --mmproj models/Qwen3.5-9B-mmproj-F16.gguf --no-mmproj-offload
+      --alias qwen3.5:9b
+      --ctx-size 32768 --parallel 1 --flash-attn on
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --n-predict 4096 --reasoning on
+      --temp 0.7 --top-p 0.8 --top-k 20 --min-p 0
+      --no-webui --metrics
+    ttl: 600
+
+  "all-minilm:22m":
+    name: "all-MiniLM-L6-v2 (memory search)"
+    # Runs on the processor so it never takes room from Qwen on the graphics card.
+    cmd: >-
+      bin/llama-server.exe --host 127.0.0.1 --port ${PORT}
+      --model models/all-MiniLM-L6-v2-f16.gguf --alias all-minilm:22m
+      --embeddings --pooling mean --ctx-size 512 --batch-size 512 --ubatch-size 512
+      --n-gpu-layers 0 --no-webui
+    ttl: 0
+
+# Qwen and the embedding model run side by side: loading one never unloads the other.
+groups:
+  awc:
+    swap: false
+    exclusive: false
+    members:
+      - "qwen3.5:9b"
+      - "all-minilm:22m"

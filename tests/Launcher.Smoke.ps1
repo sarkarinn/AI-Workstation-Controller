@@ -14,7 +14,6 @@ function Show-LaunchMessage([string]$Text) {
     'No'
 }
 function Get-Command($Name, $CommandType, $ErrorAction) {
-    if ($Name -eq 'ollama.exe') { @{Source = Join-Path $PSScriptRoot 'ollama.exe'} }
     if ($Name -eq 'docker.exe') { @{Source = 'Invoke-FakeDocker'} }
 }
 function Invoke-FakeDocker {
@@ -32,12 +31,12 @@ function Invoke-FakeDocker {
         default { throw "Unexpected Docker command: $($args[0])" }
     }
 }
-$env:OLLAMA_MODELS = Join-Path $PSScriptRoot 'models'
 '@
 $pattern = '(?ms)^function Show-LaunchMessage\([^\r\n]*\).*?^\}'
 if ([regex]::Matches($source, $pattern).Count -ne 1) { throw 'Could not find the launcher dialog to replace.' }
 [IO.File]::WriteAllText($initializer, [regex]::Replace($source, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $mock }))
-[IO.File]::WriteAllText((Join-Path $folder 'ollama.exe'), '')
+$null = [IO.Directory]::CreateDirectory((Join-Path $folder 'stack\llama\bin'))
+[IO.File]::WriteAllText((Join-Path $folder 'stack\llama\bin\llama-swap.exe'), '')
 [IO.File]::WriteAllText((Join-Path $folder 'AI-Workstation-Tray.ps1'), '[IO.File]::WriteAllText((Join-Path $PSScriptRoot "tray.txt"), "reached")')
 
 function Invoke-TestLaunch([string]$ExpectedFile) {
@@ -58,7 +57,7 @@ if ((Get-Content -LiteralPath $dialog -Raw) -notmatch 'awc-websearch-searxng con
 [IO.File]::WriteAllText((Join-Path $folder 'both-containers'), '')
 Invoke-TestLaunch $marker
 $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-if ($settings.ollama.host -ne '127.0.0.1' -or $settings.interface.webui_port -ne 3100 -or $settings.interface.searxng_port -ne 8181) {
+if ($settings.engine -ne 'llamacpp' -or $settings.interface.webui_port -ne 3100 -or $settings.interface.searxng_port -ne 8181) {
     throw 'Detected settings are incorrect.'
 }
 $hash = (Get-FileHash -LiteralPath $config).Hash

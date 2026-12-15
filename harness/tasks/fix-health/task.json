@@ -1,0 +1,8 @@
+{
+  "id": "fix-health",
+  "kind": "bug fix",
+  "prompt": "Players report two bugs in scripts/health.gd: health can go below zero, and the died signal fires again every time a dead character is hit. Fix both without changing how the script is used.",
+  "needs_write": true,
+  "max_steps": 20,
+  "max_minutes": 10
+}

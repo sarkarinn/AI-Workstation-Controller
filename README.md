@@ -1,4 +1,4 @@
-﻿# AI Workstation Controller (AWC)
+# AI Workstation Controller (AWC)
 
 AWC is a Windows tray app that runs a private, local AI assistant on your own PC. It starts and watches the services, shows what the assistant is doing, and gives the assistant two Linux **VMs**: safe computers it can use for running code, making files, downloading video, recording, reading web pages and checking websites you do not trust. Everything runs locally, and nothing needs code or a command line once it is set up.
 
@@ -10,7 +10,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 
 | Part | What it does | Where |
 |---|---|---|
-| Ollama | Runs the AI model (Qwen 3.5 9B) on your graphics card | Windows, port 11434 (this PC only) |
+| llama.cpp (with llama-swap) | Runs the AI model (Qwen 3.5 9B) on your graphics card, loading it when asked and freeing the card after 10 idle minutes | Windows, port 11435 (this PC only) |
 | Open WebUI | The chat window | http://localhost:3000 |
 | SearXNG | Private web search for the assistant | http://localhost:8080 |
 | AWC tools | Give the assistant the VMs, the VM functions and long-term memory | Docker, port 8765 (this PC only) |
@@ -30,14 +30,13 @@ You need Windows 10 or 11, an NVIDIA graphics card with 8 GB (for the model), 16
 
 1. Download AWC: on GitHub press **Code**, then **Download ZIP**, and unzip it to a folder of your own (for example `D:\AWC`).
 2. Install [Docker Desktop](https://docs.docker.com/desktop/) (it may ask to install WSL and restart Windows). Start it and wait for "Engine running".
-3. Install [Ollama](https://ollama.com/download).
-4. Double-click **Setup-AWC.cmd** (Windows may say it protected your PC: choose **More info**, then **Run anyway**). It unblocks the downloaded files and checks Docker and Ollama, sets Ollama to a 32K context, creates private keys, downloads the model (about 6 GB), builds the VM image (about 10 minutes), starts Open WebUI, search and the tools, wires them together and runs the health checks. It is safe to run again.
-5. Open http://localhost:3000 and create your account (the first one is the admin).
-6. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area; double-click it for the control panel, and press **Repair** on the Wiring tab.
-7. Optional parts, from the control panel's **Modules** tab with **Install**: Mem0 (memory), OpenHands (coding), Voice, Documents, Image maker. Two need one step by hand afterwards, which the Modules tab also shows:
+3. Double-click **Setup-AWC.cmd** (Windows may say it protected your PC: choose **More info**, then **Run anyway**). It unblocks the downloaded files, checks Docker, creates private keys, downloads the model engine (llama.cpp, CUDA 12 build) and the model (about 7.5 GB, pinned and checksummed), builds the VM image (about 10 minutes), starts Open WebUI, search and the tools, wires them together and runs the health checks. It is safe to run again.
+4. Open http://localhost:3000 and create your account (the first one is the admin).
+5. Double-click **Launch-AI-Workstation.vbs**. A robot icon appears in the notification area; double-click it for the control panel, and press **Repair** on the Wiring tab.
+6. Optional parts, from the control panel's **Modules** tab with **Install**: Mem0 (memory), OpenHands (coding), Voice, Documents, Image maker. Two need one step by hand afterwards, which the Modules tab also shows:
    - **Mem0:** open its dashboard (http://localhost:3088), create an API key, save it in a text file and run `Setup-AWC.cmd -Mem0KeyFile <that file>` in a Command Prompt in the AWC folder.
-   - **OpenHands:** open http://localhost:3001 and add an LLM profile named `awc-local-qwen-coding` (model `ollama_chat/qwen3.5:9b`, base URL `http://host.docker.internal:11434`, any API key), then press **Repair** on the Wiring tab. AWC sets its context limits and tools.
-8. Backups: add `"backup": { "destination": "X:\\AWC Backups" }` to `config.json`, with the letter of an external disk (see Daily use).
+   - **OpenHands:** open http://localhost:3001 and add an LLM profile named `awc-local-qwen-coding` (model `openai/qwen3.5:9b`, base URL `http://host.docker.internal:11435/v1`, API key `local`), then press **Repair** on the Wiring tab. AWC sets its context limits and tools.
+7. Backups: add `"backup": { "destination": "X:\\AWC Backups" }` to `config.json`, with the letter of an external disk (see Daily use).
 
 To check another PC or Windows account first, run `Setup-AWC.cmd -Verify`. It changes nothing and lists what is missing.
 
@@ -64,11 +63,11 @@ Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, S
 
 Double-click the robot (or right-click it and choose **Open control panel**). One window opens with tabs: **Status** first, then Wiring, Live activity, Toolbox, Health and Modules. Closing it only hides it; the robot stays in the tray.
 
-- **Wiring.** A board of boxes (Open WebUI, OpenHands, Ollama, Mem0, SearXNG, the VMs) and the wires between them. A wire means one part uses another, and only links that make sense have a wire. A wire's colour only ever shows its health: green working, amber needs repair, red the last test failed, grey not known yet, and dashed means pulled out. A padlock marks the built-in wires (the apps and Mem0 need Ollama), which cannot be pulled out. A legend on the board says the same. Drag from one box to another to plug a dashed wire in. Click a wire to **Test this wire** (a live check from inside the app), **Pull out** (removes the tools, instructions and starter prompts cleanly), or change **What the assistant is told**. The model cannot use memory, search or the VMs by itself: Open WebUI and OpenHands call them for it, which is why those wires start at the apps. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
+- **Wiring.** A board of boxes (Open WebUI, OpenHands, llama.cpp, Mem0, SearXNG, the VMs) and the wires between them. A wire means one part uses another, and only links that make sense have a wire. A wire's colour only ever shows its health: green working, amber needs repair, red the last test failed, grey not known yet, and dashed means pulled out. A padlock marks the built-in wires (the apps and Mem0 need the model), which cannot be pulled out. A legend on the board says the same. Drag from one box to another to plug a dashed wire in. Click a wire to **Test this wire** (a live check from inside the app), **Pull out** (removes the tools, instructions and starter prompts cleanly), or change **What the assistant is told**. The model cannot use memory, search or the VMs by itself: Open WebUI and OpenHands call them for it, which is why those wires start at the apps. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
 - **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card. At the bottom, **Change...** picks the AWC Outputs folder.
 - **Modules.** Every part of AWC: what it is, whether it is installed and running, how big it is, and an **Install** button. **How to add a module** explains the module file.
 - **Toolbox.** Every program in the VMs, from your list (`stack\vm\toolbox.txt`). **Add a program...** finds a program by name or by a few words (for example "video editor") and adds it, no code needed. **Edit the list...** adds or removes programs by hand; **Rebuild the VMs** builds them again from it (several minutes) and says how big the VM image is now. The theme is open source programs the assistant can drive by command; programs with windows run on a virtual screen.
-- **Health.** Checks every part in order (Docker, Ollama, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
+- **Health.** Checks every part in order (Docker, the model engine, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
 
 ## Daily use
 
@@ -98,7 +97,7 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 | `Launch-AI-Workstation.vbs` | Starts the tray (first run creates `config.json`) |
 | `AI-Workstation-Tray.ps1` | Tray icon, status window and menus |
 | `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, toolbox, health |
-| `Workstation-Service.ps1` | Starts and stops Ollama and the Docker stack |
+| `Workstation-Service.ps1` | Starts and stops the model engine and the Docker stack |
 | `Workstation-Monitor.ps1` | Health, activity, context warnings, internet for tasks, and marking new outputs |
 | `Set-AWCVM.ps1` | VM power, internet, reset, file copy, rebuild and program search |
 | `Set-AWCModule.ps1`, `modules/` | The modules: list, install, start and stop (see `modules/README.md`) |

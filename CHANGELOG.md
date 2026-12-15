@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15
+
+- **Work orders** (new **Work orders** tab, `harness/workorder.py`): a planning AI of your choice plans a small job, the local model builds it, a check decides, and the owner approves the change. The tab shows a scorecard, each project's brief (searchable), exactly what the model was given, a fill gauge worked out before the order runs (how much of the model's 32K memory the order uses, and the most it may use before it is blocked), and the result beside the order: the proposed change, the check's output and every step. Works for any project in Git, not only Godot: each project has its own brief, and a check can be a Godot script, a Python script or any command in a container. The project is only read; a passed change waits as a proposed change until the owner approves it. Each part of the gauge has its own colour, a legend and a tooltip; orders show when they were written and finished; finished orders can be archived by month and still count in the scorecard; **Copy for AI** copies a short report of a failed order to paste into your planning AI's chat (nothing is sent by itself); **How it works** explains the whole cycle.
+
+## 2026-12-14
+
+- **llama.cpp replaces Ollama.** The model now runs in llama.cpp's llama-server (CUDA 12 build), started on demand by llama-swap on port 11435 with an OpenAI-style API. It writes about 33% faster on the GTX 1080 (29 against 22 tokens a second) because every layer now fits on the card, with the picture reader kept on the processor. Setup downloads it with the model, all pinned and checked by SHA-256 (`stack/llama/Install-LlamaCpp.ps1`). Open WebUI, OpenHands, Mem0, the tool server, the health checks and the tray all use it; an existing install is moved over by **Repair** on the Wiring tab. Ollama is no longer needed.
+- **Reliability harness** (`harness/`): runs Godot tasks many times against any OpenAI-style model, local or cloud, under the same rules, tools and limits, grades each run with a hidden headless-Godot test and reports the pass rate with a 95% range. First result for Qwen 3.5 9B (20 runs each): Godot 3 to 4 port 20/20, question about a scene 19/20, bug fix 17/20, building a feature from a spec 3/20.
+- **Start or stop one part at a time:** every row on the **Status** tab has its own **Start** / **Stop** button. Stopping the model row frees the graphics card and leaves the rest running.
+
 ## 2026-12-07
 
 - **One window.** The control panel opens as one window with tabs (Status, Wiring, Live activity, Toolbox, Health, Modules); double-clicking the robot opens it, and closing it only hides it.

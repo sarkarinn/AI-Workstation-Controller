@@ -1,4 +1,5 @@
-﻿{
+{
+    "engine":  "llamacpp",
     "monitor":  {
                     "interval_seconds":  5
                 },
@@ -6,14 +7,6 @@
                       "searxng_port":  8080,
                       "webui_port":  3000
                   },
-    "ollama":  {
-                   "port":  11434,
-                   "context_length":  32768,
-                   "kv_cache_type":  "q8_0",
-                   "host":  "127.0.0.1",
-                   "models":  "C:\\Path\\To\\Ollama\\models",
-                   "executable":  "C:\\Path\\To\\Ollama\\ollama.exe"
-               },
     "docker":  {
                    "searxng_container":  "awc-websearch-searxng",
                    "webui_container":  "awc-chat-openwebui"

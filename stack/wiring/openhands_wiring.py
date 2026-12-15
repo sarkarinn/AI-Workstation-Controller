@@ -9,7 +9,7 @@ volume mounted at /oh (no network).
 profile, and keeps AWC's instructions between markers in the system message suffix, so
 anything the user wrote there is kept. A backup of each changed file is written first.
 
-It also keeps the agent inside Qwen's 32K window. Ollama's window holds the prompt and the
+It also keeps the agent inside Qwen's 32K window. The model's window holds the prompt and the
 answer together, and OpenHands did not know the size, so on long tasks the prompt grew to 32K,
 the answer had no room left and was cut off mid tool call: the agent said "Now I'll write the
 report" and stopped. AWC tells OpenHands the real input limit and has it summarise older steps
@@ -26,8 +26,10 @@ ROOT = Path("/oh")
 SETTINGS = ROOT / "settings.json"
 PROFILES = ROOT / "agent-profiles"
 LLM_PROFILES = ROOT / "profiles"
-CONTEXT = 32768          # Ollama num_ctx for qwen3.5:9b (prompt and answer together)
-ANSWER = 4096            # num_predict: the longest single answer
+CONTEXT = 32768          # llama-server --ctx-size for qwen3.5:9b (prompt and answer together)
+ENGINE_HOST = "host.docker.internal:11435"
+ENGINE_URL = "http://" + ENGINE_HOST + "/v1"
+ANSWER = 4096            # --n-predict: the longest single answer
 CONDENSE_AT = 20000      # summarise older steps once the prompt passes this
 HABITS = ("Working rules: every reply either calls a tool or finishes the task; never end a reply by saying "
           "what you will do next, do it in the same reply. Write a long file (a report) in parts: create it with "
@@ -74,17 +76,22 @@ def suffix_text(args):
 
 
 def fit_llm(llm):
-    """Tell OpenHands how big the window really is, and match Ollama's own settings."""
-    if not llm.get("model", "").startswith("ollama"):
-        return
+    """Point the local Qwen profile at AWC's model engine and tell OpenHands how big the window is.
+
+    The engine is llama.cpp behind llama-swap (OpenAI-style, port 11435), which already runs Qwen with
+    a 32K window and 4,096-token answers, thinking on by default. Agent steps turn thinking off
+    (as they did on Ollama): it is slower and, measured, no better at choosing the next step.
+    A profile still set up for Ollama is moved over; its API key is kept (llama-swap does not check it)."""
+    model = llm.get("model", "")
+    if model.startswith("ollama"):
+        llm["model"] = "openai/" + model.split("/", 1)[-1]
+        llm.pop("litellm_extra_body", None)
+    elif not (model.startswith("openai/") and ENGINE_HOST in str(llm.get("base_url", ""))):
+        return  # a cloud or other profile: leave it alone
+    llm["base_url"] = ENGINE_URL
     llm["max_input_tokens"] = CONTEXT - ANSWER
     llm["max_output_tokens"] = ANSWER
-    body = llm.setdefault("litellm_extra_body", {}) or {}
-    opts = body.setdefault("options", {})
-    opts["num_ctx"], opts["num_predict"] = CONTEXT, ANSWER
-    body.setdefault("think", False)
-    llm["litellm_extra_body"] = body
-
+    llm["litellm_extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
 
 def fit_context(holder):
     """holder: agent_settings or an agent profile. Summarise older steps before the window fills."""

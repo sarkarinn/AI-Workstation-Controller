@@ -1,6 +1,7 @@
 ﻿# AI Workstation Service v0.8.0-dev - Windows PowerShell 5.1
 # Start and Stop commands; configured using config.json.
-# Controller-launched Ollama writes diagnostic output for inference activity monitoring.
+# The model engine is llama.cpp behind llama-swap (modules\llamacpp.json), started with the other
+# Windows-program modules. Ollama is only started if config.json sets "engine": "ollama".
 param(
     [Parameter(Mandatory=$true)]
     [ValidateSet('Start','Stop')]
@@ -14,11 +15,13 @@ function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $config.ollama.executable -or -not $config.ollama.models -or
-        -not $config.docker.webui_container -or -not $config.docker.searxng_container) {
-        throw 'config.json is missing required Ollama or Docker settings.'
+    if (-not $config.docker.webui_container -or -not $config.docker.searxng_container) {
+        throw 'config.json is missing required Docker settings.'
     }
-    foreach ($port in @($config.ollama.port, $config.interface.webui_port, $config.interface.searxng_port)) {
+    if ($config.engine -eq 'ollama' -and (-not $config.ollama.executable -or -not $config.ollama.models)) {
+        throw 'config.json chooses Ollama but is missing its settings.'
+    }
+    foreach ($port in @($config.interface.webui_port, $config.interface.searxng_port)) {
         if ([int]$port -lt 1 -or [int]$port -gt 65535) { throw "Invalid port in config.json: $port" }
     }
     return $config
@@ -54,7 +57,8 @@ try {
     $ollamaHost = [string]$settings.ollama.host
     $webuiUrl = 'http://localhost:' + $webuiPort + '/'
 
-    if ($Action -eq 'Start') {
+    $useOllama = $settings.engine -eq 'ollama'
+    if ($Action -eq 'Start' -and $useOllama) {
         if (-not (Test-Path -LiteralPath $ollamaExe)) { throw "Ollama executable missing: $ollamaExe" }
         if (-not (Test-Path -LiteralPath $models)) { throw "Ollama model directory missing: $models" }
         $env:OLLAMA_HOST = $ollamaHost + ':' + $ollamaPort
@@ -136,11 +140,13 @@ try {
             Invoke-Docker 'stop' $webuiContainer
             Invoke-Docker 'stop' $searxContainer
         }
-        $processes = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
-            Where-Object { $_.ExecutablePath -eq $ollamaExe })
-        foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }
+        if ($useOllama) {
+            $processes = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
+                Where-Object { $_.ExecutablePath -eq $ollamaExe })
+            foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }
+        }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Set-AWCModule.ps1') -Action StopPrograms
-        Write-Log 'Stopped configured containers and Ollama.'
+        Write-Log 'Stopped configured containers and the model engine.'
     }
     exit 0
 } catch {

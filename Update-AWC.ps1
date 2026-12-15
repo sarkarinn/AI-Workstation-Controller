@@ -2,7 +2,7 @@
 # Checks for newer Open WebUI and SearXNG images, backs up first, installs them,
 # checks they work, and puts the old versions back if they do not.
 # Also refreshes the VM and tool images (with new yt-dlp, Firefox and ad-block lists)
-# and reports whether Ollama has a new version.
+# and reports whether llama.cpp has a newer build than the pinned one.
 #
 #   .\Update-AWC.ps1            check, show what is new, ask before installing
 #   .\Update-AWC.ps1 -CheckOnly only report what is new
@@ -97,21 +97,21 @@ foreach ($image in $images) {
     }
 }
 
-# 2. Ollama (installed from a zip, so this only tells you)
-$ollamaExe = [string]$settings.ollama.executable
+# 2. The model engine: llama.cpp and llama-swap are pinned in stack\llama\Install-LlamaCpp.ps1
+# (tag and checksum together), so this only tells you when a newer build exists.
 try {
-    $installed = ((& $ollamaExe --version) -join ' ') -replace '.*?(\d+\.\d+\.\d+).*', '$1'
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/ollama/ollama/releases/latest' -TimeoutSec 10 -Headers @{ 'User-Agent' = 'awc-updater' }
-    $newest = ([string]$release.tag_name).TrimStart('v')
-    if ([version]$newest -gt [version]$installed) {
-        Say "Ollama: $installed installed, $newest available. Download it from https://ollama.com/download (zip), stop the workstation, and unpack over $(Split-Path $ollamaExe)." 'Yellow'
+    $installer = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'stack\llama\Install-LlamaCpp.ps1') -Raw
+    $pinned = if ($installer -match "\`$llamaTag = '(b\d+)'") { $Matches[1] } else { '?' }
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest' -TimeoutSec 10 -Headers @{ 'User-Agent' = 'awc-updater' }
+    $newest = [string]$release.tag_name
+    if ($newest -match '^b\d+$' -and $pinned -match '^b\d+$' -and [int]$newest.Substring(1) -gt [int]$pinned.Substring(1)) {
+        Say "llama.cpp: $pinned pinned, $newest available. It updates when AWC's pinned version is moved on (a new tag and checksum in stack\llama\Install-LlamaCpp.ps1)." 'Yellow'
     } else {
-        Say "Ollama: $installed is up to date." 'Green'
+        Say "llama.cpp: $pinned is current." 'Green'
     }
 } catch {
-    Say "Ollama: could not check for a new version ($($_.Exception.Message))." 'DarkYellow'
-}
-Say 'Not covered here: the Memory (Mem0) service and OpenHands, which are pinned to tested versions.' 'DarkGray'
+    Say "llama.cpp: could not check for a new version ($($_.Exception.Message))." 'DarkYellow'
+}Say 'Not covered here: the Memory (Mem0) service and OpenHands, which are pinned to tested versions.' 'DarkGray'
 
 if ($CheckOnly) { Say ''; Say 'Check only: nothing was changed.'; exit 0 }
 

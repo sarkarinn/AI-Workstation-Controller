@@ -1,8 +1,8 @@
 # AWC setup - Windows PowerShell 5.1
 # Prepares a PC for the AI Workstation Controller and starts the stack. Safe to run again.
-#   1. Checks Docker Desktop and Ollama.
+#   1. Checks Docker Desktop.
 #   2. Creates private keys in stack\secrets (never shared, ignored by Git).
-#   3. Downloads the recommended model if it is missing.
+#   3. Installs the model engine (llama.cpp) and the model if they are missing.
 #   4. Builds and starts Open WebUI, SearXNG and the tool server, and builds the VM image.
 #   5. Pushes the wiring (wiring.json) into Open WebUI and OpenHands, then runs the health checks.
 #
@@ -88,27 +88,13 @@ if ($Verify) {
     $wsl = Join-Path $env:USERPROFILE '.wslconfig'
     Report 'Docker memory cap' $(if (Test-Path $wsl) { 'ok' } else { 'info' }) $(if (Test-Path $wsl) { "$wsl exists." } else { 'No .wslconfig for this account; Docker may use up to half the RAM. Optional: copy the one from the main account.' })
 
-    Step 'Ollama'
-    $configPath = Join-Path $root 'config.json'
-    $exe = $null
-    if (Test-Path $configPath) { $exe = [Environment]::ExpandEnvironmentVariables([string](Get-Content $configPath -Raw | ConvertFrom-Json).ollama.executable) }
-    if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { $found = Get-Command ollama -ErrorAction SilentlyContinue; $exe = if ($found) { $found.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' } }
-    if (-not (Test-Path -LiteralPath $exe)) { Report 'Ollama' 'fail' 'Not found for this account.' 'Install Ollama from https://ollama.com/download, or set ollama.executable in config.json to a copy this account can run.' }
-    else {
-        Report 'Ollama' 'ok' "Found at $exe."
-        try {
-            $v = Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 3
-            Report 'Ollama server' 'ok' "Already running (version $($v.version)). AWC will use it, even if another Windows account started it."
-            $tags = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5
-            $has = @($tags.models | ForEach-Object { $_.name }) -contains $Model
-            Report "Model $Model" $(if ($has) { 'ok' } else { 'info' }) $(if ($has) { 'Downloaded.' } else { 'Not downloaded (Setup-AWC.ps1 downloads it, about 6 GB).' })
-        } catch {
-            Report 'Ollama server' 'info' 'Not running. AWC starts it when you press Start.'
-            $models = Join-Path $env:USERPROFILE '.ollama\models'
-            Report 'Model files' 'info' $(if (Test-Path $models) { "This account has its own model folder ($models)." } else { "This account has no model folder yet; Ollama keeps models per account unless OLLAMA_MODELS points to a shared folder." })
-        }
-    }
-
+    Step 'Model engine'
+    $swap = Join-Path $root 'stack\llama\bin\llama-swap.exe'
+    $qwen = Join-Path $root 'stack\llama\models\Qwen3.5-9B-Q4_K_M.gguf'
+    Report 'llama.cpp and llama-swap' $(if (Test-Path $swap) { 'ok' } else { 'info' }) $(if (Test-Path $swap) { 'Installed in stack\llama.' } else { 'Not installed yet (Setup-AWC.ps1 downloads it, about 1.2 GB).' })
+    Report "Model $Model" $(if (Test-Path $qwen) { 'ok' } else { 'info' }) $(if (Test-Path $qwen) { 'Downloaded.' } else { 'Not downloaded (Setup-AWC.ps1 downloads it, about 6.3 GB).' })
+    try { Invoke-RestMethod 'http://127.0.0.1:11435/health' -TimeoutSec 3 | Out-Null; Report 'Model engine' 'ok' 'Running on port 11435.' }
+    catch { Report 'Model engine' 'info' 'Not running. AWC starts it when you press Start.' }
     Step 'AWC files'
     foreach ($f in 'config.json', 'wiring.json', 'stack\.env', 'stack\compose.yaml') {
         $exists = Test-Path (Join-Path $root $f)
@@ -123,7 +109,7 @@ if ($Verify) {
     if (-not $readable) { Report 'Keys readable' 'fail' 'This account cannot read stack\secrets.' 'Run setup from the account that owns the folder, or give this account access.' }
 
     Step 'Ports'
-    foreach ($port in 3000, 8080, 8765, 8888, 11434) {
+    foreach ($port in 3000, 8080, 8765, 8888, 11435) {
         $listen = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
         $owner = if ($listen) { (Get-Process -Id $listen.OwningProcess -ErrorAction SilentlyContinue).ProcessName } else { '' }
         Report "Port $port" 'info' $(if ($listen) { "In use by $owner (fine if it is AWC's own service)." } else { 'Free.' })
@@ -142,48 +128,10 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Fail 'Docker Desk
 if (-not (Test-Native 'docker' @('info')).Ok) { Fail 'Docker Desktop is not running. Start it, wait for it to say "Engine running", then run this again.' }
 Write-Host '   Docker is running.'
 
-Step 'Checking Ollama'
 $configPath = Join-Path $root 'config.json'
-$ollama = $null
-if (Test-Path -LiteralPath $configPath) {
-    $ollama = [Environment]::ExpandEnvironmentVariables([string](Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).ollama.executable)
-}
-if (-not $ollama -or -not (Test-Path -LiteralPath $ollama)) {
-    $found = Get-Command ollama -ErrorAction SilentlyContinue
-    $ollama = if ($found) { $found.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' }
-}
-if (-not (Test-Path -LiteralPath $ollama)) { Fail 'Ollama is not installed. Install it from https://ollama.com/download and run this again.' }
-Write-Host "   Ollama: $ollama"
 if (-not (Test-Path -LiteralPath $configPath)) {
     Write-Host '   No config.json yet: the first launch of Launch-AI-Workstation.vbs creates it.'
 }
-# Ollama's own app starts at sign-in with a 4K window, which silently cuts long prompts (made-up
-# answers). Setting these for the user means every Ollama start uses AWC's settings, not only AWC's.
-$ollamaEnv = @{ OLLAMA_CONTEXT_LENGTH = '32768'; OLLAMA_FLASH_ATTENTION = '1'; OLLAMA_KV_CACHE_TYPE = 'q8_0' }
-$restartOllama = $false
-foreach ($name in $ollamaEnv.Keys) {
-    if ([Environment]::GetEnvironmentVariable($name, 'User') -ne $ollamaEnv[$name]) {
-        [Environment]::SetEnvironmentVariable($name, $ollamaEnv[$name], 'User'); $restartOllama = $true
-    }
-    Set-Item -Path "env:$name" -Value $ollamaEnv[$name]
-}
-if ($restartOllama) {
-    Write-Host '   Set Ollama to a 32K context for this account.'
-    $running = @(Get-Process -Name 'ollama', 'ollama app' -ErrorAction SilentlyContinue)
-    if ($running) {
-        # Restart it so the new window size applies now, not after the next sign-in.
-        $running | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-        Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
-        Start-Sleep -Seconds 3
-        Write-Host '   Restarted Ollama with the new settings.'
-    }
-}
-if (-not (Test-Native $ollama @('list')).Ok) {
-    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
-    Start-Sleep -Seconds 4
-}
-
 Step 'Creating private keys'
 [System.IO.Directory]::CreateDirectory($secrets) | Out-Null
 # Keys from before the VMs were renamed are kept under their new name.
@@ -211,18 +159,14 @@ $connections = @(
 [IO.File]::WriteAllText((Join-Path $secrets 'webui.env'), "TOOL_SERVER_CONNECTIONS=$(ConvertTo-Json @($connections) -Compress -Depth 5)`n")
 
 if (-not $SkipModel) {
-    Step "Checking the model ($Model)"
-    $list = (Test-Native $ollama @('list')).Text
-    if ($list -match 'could not connect') {
-        Write-Host '   Ollama is not running, so the model check was skipped. Start AWC, then run: ollama pull ' $Model
-    } elseif ($list -match [regex]::Escape($Model)) {
-        Write-Host '   Already downloaded.'
-    } else {
-        Write-Host '   Downloading (about 6 GB). This can take a while.'
-        Invoke-Native $ollama @('pull', $Model)
-    }
+    # llama.cpp (CUDA 12 build) with llama-swap in front, Qwen 3.5 9B and the memory-search model,
+    # all pinned and checksummed (stack\llama\Install-LlamaCpp.ps1). Resumes if interrupted.
+    Step 'Installing the model engine (llama.cpp) and the model'
+    Write-Host '   About 7.5 GB the first time. This can take a while.'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'stack\llama\Install-LlamaCpp.ps1')
+    if ($LASTEXITCODE -ne 0) { Fail 'The model engine did not install. Run this again to resume the download.' }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Set-AWCModule.ps1') -Action StartPrograms | ForEach-Object { Write-Host "   $_" }
 }
-
 Step 'Building and starting the AWC stack'
 foreach ($volume in 'open-webui', 'searxng-data') { Invoke-Native 'docker' @('volume', 'create', $volume) }
 # Build every image, including the on-demand VMs (about 10 minutes the first time), then

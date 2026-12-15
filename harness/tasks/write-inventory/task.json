@@ -1,0 +1,8 @@
+{
+  "id": "write-inventory",
+  "kind": "new feature from a spec",
+  "prompt": "Write scripts/inventory.gd (extends RefCounted, class_name Inventory) as described in docs/inventory-spec.md. Make the tests pass.",
+  "needs_write": true,
+  "max_steps": 25,
+  "max_minutes": 12
+}

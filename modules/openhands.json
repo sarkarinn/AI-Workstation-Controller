@@ -11,9 +11,9 @@
     "detect": { "container": "awc-coding-openhands" },
     "health": { "url": "http://127.0.0.1:3001/health" },
     "open": "http://localhost:3001",
-    "after_install": "Open http://localhost:3001, add an LLM profile for Ollama (model qwen3.5:9b, base URL http://host.docker.internal:11434), then press Repair on the Wiring tab.",
+    "after_install": "Open http://localhost:3001, add an LLM profile named awc-local-qwen-coding (model openai/qwen3.5:9b, base URL http://host.docker.internal:11435/v1, API key: local), then press Repair on the Wiring tab.",
     "wires": [
-        { "id": "openhands-ollama", "to": "ollama", "fixed": true, "title": "OpenHands and Ollama",
+        { "id": "openhands-model", "to": "llamacpp", "fixed": true, "title": "OpenHands and the model",
           "summary": "OpenHands uses the model to plan and write code." },
         { "id": "openhands-memory", "to": "mem0" },
         { "id": "openhands-vm", "to": "vms" }

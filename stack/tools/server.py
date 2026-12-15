@@ -503,7 +503,8 @@ def recall_facts(body: RecallQuery):
 # it and write the answer back (AWC-WindowsActions.ps1). Every action asks; nothing is remembered.
 
 WINDOWS = SIGNALS / "windows"
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434")
+# AWC's model engine: llama-swap in front of llama.cpp (OpenAI-style API).
+ENGINE_URL = os.environ.get("ENGINE_URL", "http://host.docker.internal:11435")
 AWC_MODEL = os.environ.get("AWC_MODEL", "qwen3.5:9b")
 
 
@@ -562,10 +563,10 @@ def look_at_screen(body: ScreenQuestion):
     try:
         import base64
         image = base64.b64encode((WINDOWS / answer.get("model_image", f"{rid}.jpg")).read_bytes()).decode()
-        reply = call(OLLAMA_URL + "/api/chat", {"model": AWC_MODEL, "stream": False, "think": False,
-                                                 "messages": [{"role": "user", "content": body.question, "images": [image]}]},
-                     timeout=300)
-        seen = (reply.get("message") or {}).get("content", "").strip()
+        reply = call(ENGINE_URL + "/v1/chat/completions", {"model": AWC_MODEL, "stream": False, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": body.question},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}}]}]}, timeout=300)
+        seen = (((reply.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
     finally:
         for name in (f"{rid}.png", f"{rid}.jpg"):
             try:
@@ -738,9 +739,9 @@ def mcp_delete(group: str, key: str = ""):
 
 # ---------- image maker (model swap) ----------
 # The graphics card (8 GB) cannot hold the chat model and the picture model at once. Open WebUI's
-# image button calls this OpenAI-style endpoint; it moves every model out of Ollama, waits until
+# image button calls this OpenAI-style endpoint; it has the model engine (llama-swap) unload every model, waits until
 # the card is free, then has stable-diffusion.cpp (sd-server, a Windows program started with AWC)
-# make the picture. sd-server lets go of its model as soon as it is idle, and Ollama loads Qwen
+# make the picture. sd-server lets go of its model as soon as it is idle, and llama-swap loads Qwen
 # again by itself on the next chat message. One picture at a time.
 IMAGE_URL = os.environ.get("IMAGE_URL", "http://host.docker.internal:8190")
 IMAGE_MODEL = "z-image-turbo"
@@ -752,22 +753,18 @@ IMAGE_HOST = {"Host": f"127.0.0.1:{urlparse(IMAGE_URL).port or 8190}"}
 
 def free_graphics_card():
     try:
-        loaded = call(OLLAMA_URL + "/api/ps", timeout=10).get("models") or []
+        call(ENGINE_URL + "/api/models/unload", {}, timeout=60)
+    except ValueError:
+        pass  # it answers in plain text
     except HTTPException:
-        return  # Ollama is not running, so it holds nothing
-    for m in loaded:
-        try:
-            call(OLLAMA_URL + "/api/generate", {"model": m.get("name"), "keep_alive": 0}, timeout=60)
-        except HTTPException:
-            pass
+        return  # the model engine is not running, so it holds nothing
     for _ in range(60):
         try:
-            if not (call(OLLAMA_URL + "/api/ps", timeout=10).get("models") or []):
+            if not (call(ENGINE_URL + "/running", timeout=10).get("running") or []):
                 return
         except HTTPException:
             return
         time.sleep(0.5)
-
 
 @app.get("/image/v1/models", include_in_schema=False, dependencies=[Depends(check_key)])
 def image_models():

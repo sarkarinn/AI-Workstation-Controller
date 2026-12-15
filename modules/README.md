@@ -48,7 +48,7 @@ To add a module, copy the file that is closest to what you want, change it, and 
 ```json
 "wires": [
     { "id": "webui-search", "to": "searxng" },
-    { "id": "webui-ollama", "to": "ollama", "fixed": true, "title": "Open WebUI and Ollama",
+    { "id": "webui-model", "to": "llamacpp", "fixed": true, "title": "Open WebUI and the model",
       "summary": "What the wire does, in one sentence.",
       "test": { "container": "awc-chat-openwebui", "url": "http://host.docker.internal:11434/api/version", "name": "Open WebUI reaches Ollama" } }
 ]

@@ -1,10 +1,10 @@
-﻿# AWC memory module installer - Windows PowerShell 5.1
+# AWC memory module installer - Windows PowerShell 5.1
 # Installs Mem0 (long-term memory) from AWC's own recipe in stack\memory\compose.yaml.
 #   1. Gets the Mem0 source into stack\memory\mem0-src: a copy of an existing Mem0 folder
 #      (-From), or the official mem0ai/mem0 repository at the commit AWC was tested with,
 #      plus AWC's one-line change (awc-mem0.patch: the embedding size setting).
 #   2. Writes Mem0's settings (mem0-src\server\.env) with new private passwords, set up to
-#      use Ollama on this PC (qwen3.5:9b, and all-minilm for memory search).
+#      use the model engine on this PC (qwen3.5:9b, and all-minilm for memory search).
 #   3. Reuses an older Mem0 install's images and database if they exist, so memories are kept.
 #   4. Builds what is missing and starts the three containers (awc-memory-*).
 # Run it from the Modules tab of the AWC window, or:
@@ -73,14 +73,19 @@ if (Test-Path -LiteralPath (Join-Path $src 'server\dev.Dockerfile')) {
 
 # ---------- 2. settings ----------
 $envPath = Join-Path $src 'server\.env'
+$engineUrl = 'OPENAI_BASE_URL=http://host.docker.internal:11435/v1'
 if (Test-Path -LiteralPath $envPath) {
-    Say 'Mem0 settings: kept the existing server\.env.'
+    # Kept, apart from the model address: AWC's model engine moved from Ollama (11434) to llama.cpp (11435).
+    $old = [System.IO.File]::ReadAllText($envPath)
+    $new = [regex]::Replace($old, '(?m)^OPENAI_BASE_URL=.*$', $engineUrl)
+    if ($new -ne $old) { [System.IO.File]::WriteAllText($envPath, $new, $utf8); Say 'Mem0 settings: pointed at the llama.cpp model engine.' }
+    else { Say 'Mem0 settings: kept the existing server\.env.' }
 } else {
     $lines = @(
         'POSTGRES_HOST=postgres', 'POSTGRES_PORT=5432', 'POSTGRES_DB=postgres', 'POSTGRES_USER=postgres',
         "POSTGRES_PASSWORD=$(New-Secret)", 'POSTGRES_COLLECTION_NAME=memories', "JWT_SECRET=$(New-Secret)",
-        '# Mem0 talks to Ollama through its OpenAI-compatible address; the key is not checked.',
-        'OPENAI_API_KEY=ollama', 'OPENAI_BASE_URL=http://host.docker.internal:11434/v1',
+        '# Mem0 talks to the model engine (llama-swap) through its OpenAI-style address; the key is not checked.',
+        'OPENAI_API_KEY=local', $engineUrl,
         'MEM0_DEFAULT_LLM_MODEL=qwen3.5:9b', 'MEM0_DEFAULT_EMBEDDER_MODEL=all-minilm:22m', 'MEM0_EMBEDDING_DIMS=384',
         'AUTH_DISABLED=false', 'MEM0_TELEMETRY=false', 'APP_DB_NAME=mem0_app')
     [System.IO.File]::WriteAllText($envPath, (($lines -join "`n") + "`n"), $utf8)
@@ -99,13 +104,7 @@ if (Test-Docker @('volume', 'inspect', 'awc-mem0-dashboard-pilot_postgres_db')) 
 [System.IO.File]::WriteAllText((Join-Path $here '.env'), (($settings -join "`n") + "`n"), $utf8)
 
 # ---------- 4. the memory-search model ----------
-try {
-    $tags = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5
-    if (-not (@($tags.models | ForEach-Object { $_.name }) -contains 'all-minilm:22m')) {
-        Say 'Downloading all-minilm:22m (about 46 MB) for memory search ...'
-        Invoke-RestMethod 'http://127.0.0.1:11434/api/pull' -Method Post -Body '{"model":"all-minilm:22m","stream":false}' -ContentType 'application/json' -TimeoutSec 600 | Out-Null
-    }
-} catch { Say 'Ollama is not running, so all-minilm:22m was not checked. Start AWC, then run: ollama pull all-minilm:22m' }
+# all-minilm:22m comes with the model engine (stack\llama\Install-LlamaCpp.ps1), so nothing to fetch here.
 
 # ---------- 5. build and start ----------
 if ($NoStart) { Say 'Ready. Start it with: docker compose -f stack\memory\compose.yaml up -d'; exit 0 }

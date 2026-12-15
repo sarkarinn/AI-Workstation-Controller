@@ -1,0 +1,20 @@
+{
+    "id": "llamacpp",
+    "name": "llama.cpp",
+    "role": "model: {model}",
+    "about": "Runs the language model on this PC's graphics card with llama.cpp. llama-swap sits in front of it: it loads Qwen when something asks for it and frees the card after 10 idle minutes. Everything else in AWC asks it to think, through an OpenAI-style address on this PC only.",
+    "order": 1,
+    "column": "model",
+    "core": true,
+    "size": "about 1.2 GB, plus 6.3 GB for Qwen 3.5 9B and the memory-search model",
+    "install": { "how": "script", "script": "stack/llama/Install-LlamaCpp.ps1" },
+    "run": {
+        "exe": "stack/llama/bin/llama-swap.exe",
+        "dir": "stack/llama",
+        "args": ["--config", "{root}/stack/llama/llama-swap.yaml", "--listen", "127.0.0.1:11435"],
+        "children": ["stack/llama/bin/llama-server.exe"]
+    },
+    "detect": { "file": "stack/llama/bin/llama-swap.exe" },
+    "health": { "url": "http://127.0.0.1:11435/health" },
+    "open": "http://127.0.0.1:11435/ui/"
+}

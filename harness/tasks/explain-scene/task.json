@@ -1,0 +1,10 @@
+{
+  "id": "explain-scene",
+  "kind": "answer a question about the project",
+  "prompt": "In this project, when the player collects a coin, which node plays the pickup sound, and which function in which script makes it play? Answer from the project's files only.",
+  "needs_write": false,
+  "answer_must_include": ["PickupSound", "_on_coin_collected", "hud.gd"],
+  "answer_must_not_include": ["CoinSound", "AudioManager"],
+  "max_steps": 15,
+  "max_minutes": 8
+}

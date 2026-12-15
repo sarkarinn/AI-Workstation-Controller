@@ -4,7 +4,7 @@ Guidance for Claude (and other coding agents) working in this repository. This r
 
 ## What AWC is
 
-AI Workstation Controller: a Windows tray app (Windows PowerShell 5.1) that runs a private, local AI assistant. Ollama (Windows, 127.0.0.1:11434) runs the model; Open WebUI, SearXNG, the AWC tool server, two Linux "VMs" and optional modules run in Docker Desktop. Accessibility first: everything must be usable without code once installed, and every user-facing text is plain English.
+AI Workstation Controller: a Windows tray app (Windows PowerShell 5.1) that runs a private, local AI assistant. llama.cpp's llama-server, behind llama-swap (Windows, 127.0.0.1:11435, OpenAI-style API), runs the model; Open WebUI, SearXNG, the AWC tool server, two Linux "VMs" and optional modules run in Docker Desktop. Accessibility first: everything must be usable without code once installed, and every user-facing text is plain English.
 
 Read `README.md` (users), `docs/DEVELOPMENT.md` (how it fits together, maturity table, next steps) and `docs/HISTORY-2026-12.md` (decisions and why) before changing behaviour.
 
@@ -20,11 +20,14 @@ Read `README.md` (users), `docs/DEVELOPMENT.md` (how it fits together, maturity 
 | `Set-AWCModule.ps1` + `modules/*.json` | Module manifests (install, detect, health, wires, `run` for Windows programs) |
 | `Set-AWCVM.ps1`, `stack/vm/` | VM image, toolbox (`stack/vm/toolbox.txt`, the owner's list) and VM functions (`stack/vm/functions/`) |
 | `stack/tools/server.py` | Tool server: OpenAPI for Open WebUI, MCP for OpenHands, image door |
+| `stack/llama/` | Model engine: `Install-LlamaCpp.ps1` (pinned llama.cpp, llama-swap and models) and `llama-swap.yaml` (model settings) |
 | `stack/memory/`, `stack/openhands/`, `stack/image/` | Mem0, OpenHands and Image maker recipes |
+| `AWC-WorkOrders.ps1`, `harness/workorder.py`, `runtime/workorders/` | Work orders: the planning AI plans a small job, the local model builds it on a read-only view of a project (any program, not only Godot), a check decides, the owner approves. Briefs per project in `runtime/workorders/briefs/` (private, not committed) |
+| `harness/` | Reliability harness: Godot tasks run many times against any OpenAI-style model and graded by headless Godot in Docker |
 | `Test-AWCHealth.ps1`, `Update-AWC.ps1`, `Backup-AWC.ps1` | Health checks and fixes, pinned-digest updates with rollback, restic backups |
 | `AWC-WindowsActions.ps1` | Windows actions, each behind an Allow / Deny window |
 
-Never committed (Git-ignored): `config.json`, `stack/secrets/`, `runtime/`, `stack/memory/mem0-src/`, `stack/image/{bin,models}`, `tools/restic/`.
+Never committed (Git-ignored): `config.json`, `stack/secrets/`, `runtime/`, `stack/memory/mem0-src/`, `stack/image/{bin,models}`, `stack/llama/{bin,models}`, `tools/restic/`.
 
 ## Commands
 
@@ -36,6 +39,8 @@ Never committed (Git-ignored): `config.json`, `stack/secrets/`, `runtime/`, `sta
 .\Set-AWCVM.ps1 -Action Rebuild                 # rebuild the VM image from the toolbox list
 .\Backup-AWC.ps1 -Action Backup|List|Check|Restore
 docker compose -f stack\compose.yaml --profile vm build
+docker build -t awc-harness-godot:1.0 harness\godot   # once, for the harness
+python -I harness\run.py --runs 20                  # reliability harness (see harness/README.md)
 ```
 
 After editing PowerShell, check it parses: `[System.Management.Automation.Language.Parser]::ParseFile(...)`. After editing Python: `python -m py_compile` (and delete the `__pycache__` it leaves). A change to `stack/tools` or `stack/vm` only takes effect after rebuilding that image.
@@ -47,7 +52,7 @@ After editing PowerShell, check it parses: `[System.Management.Automation.Langua
 - **Never commit or push without the owner's explicit yes.** Before every push, scan the commits that will go up for keys, tokens, passwords, emails and personal paths.
 - **No model identifiers** of the coding assistant in files or commit messages.
 - **Secrets:** never print, log or copy `config.json` or `stack/secrets`. Do not mint Open WebUI tokens; change its settings through its database, with a backup first. Do not decrypt OpenHands secrets.
-- **The graphics card is 8 GB.** Only `qwen3.5:9b` (chat, 32K context, q8_0 cache) and `all-minilm:22m` (Mem0 embeddings) are kept; do not pull other models unless asked. A larger context (48K was measured) is slower. The Image maker unloads Ollama first, so never make a picture while an OpenHands task runs.
+- **The graphics card is 8 GB.** Only `qwen3.5:9b` (Q4_K_M, chat, 32K context, q8_0 cache, vision projector kept on the CPU so every layer fits on the card) and `all-minilm:22m` (Mem0 embeddings, on the CPU) are kept; do not add other models unless asked. A larger context is slower. The Image maker has llama-swap unload the model first, so never make a picture while an OpenHands task runs.
 - **No hidden heavy background work.** GPU-heavy tests (OpenHands runs, picture making) only when the task calls for them; other GPU jobs on the PC are started and stopped by the owner only.
 - **Windows actions always ask first.** Never press Allow on the owner's behalf, and never sign in as another Windows user.
 - **Pin and check downloads:** versions by tag, revision or digest, with SHA-256 checks (see `Install-ImageMaker.ps1`, `Backup-AWC.ps1`, `stack/.env`).

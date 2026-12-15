@@ -26,8 +26,6 @@ try { $config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw -E
 $wiring = $null
 try { $wiring = Get-Content -LiteralPath (Join-Path $root 'wiring.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
 $model = if ($wiring.model) { $wiring.model } else { 'qwen3.5:9b' }
-$ollamaPort = if ($config.ollama.port) { [int]$config.ollama.port } else { 11434 }
-$ollamaUrl = "http://127.0.0.1:$ollamaPort"
 $webuiPort = if ($config.interface.webui_port) { [int]$config.interface.webui_port } else { 3000 }
 $memoryCommand = 'docker compose -f stack\memory\compose.yaml up -d'
 
@@ -55,7 +53,7 @@ function Get-ContainerState([string]$Name) {
 # ---------- fixes ----------
 $fixes = @{
     'start-docker' = { $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'; if (Test-Path $exe) { Start-Process $exe; 'Docker Desktop is starting. Wait for "Engine running", then check again.' } else { 'Docker Desktop is not installed: https://docs.docker.com/desktop/' } }
-    'start-awc' = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Workstation-Service.ps1') -Action Start | Out-Null; 'AWC was started (Ollama, Open WebUI, SearXNG, tool server).' }
+    'start-awc' = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Workstation-Service.ps1') -Action Start | Out-Null; 'AWC was started (model engine, Open WebUI, SearXNG, tool server).' }
     'start-tools' = { (Invoke-Native 'docker' @('compose', '-f', (Join-Path $stack 'compose.yaml'), 'up', '-d', 'awc-tool-server')).Text }
     'start-memory' = { Push-Location $root; try { (Invoke-Native 'cmd.exe' @('/c', $memoryCommand)).Text } finally { Pop-Location } }
     'repair-wiring' = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Set-AWCWiring.ps1') -Action Repair }
@@ -80,7 +78,7 @@ if ($Fix) {
     exit 0
 }
 
-# ---------- 1. The base: Docker and Ollama ----------
+# ---------- 1. The base: Docker and the model engine ----------
 $docker = Invoke-Native 'docker' @('info', '--format', '{{.ServerVersion}}')
 $dockerOk = $docker.Ok
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -91,33 +89,28 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Add-Check 'docker' 'Base' 'Docker Desktop' 'ok' "Running (engine $($docker.Text.Trim()))."
 }
 
-$version = Get-Json "$ollamaUrl/api/version"
-$exe = if ($config.ollama.executable) { [Environment]::ExpandEnvironmentVariables([string]$config.ollama.executable) } else { '' }
-if (-not $version) {
-    $installed = $exe -and (Test-Path -LiteralPath $exe)
-    Add-Check 'ollama' 'Base' 'Ollama (runs the model)' 'fail' $(if ($installed) { 'Ollama is installed but not running.' } else { 'Ollama was not found.' }) $(if ($installed) { 'Start AWC from the tray (Start AI Workstation).' } else { 'Install Ollama from https://ollama.com/download and set its path in config.json.' }) $(if ($installed) { 'start-awc' } else { '' })
+# The model engine: llama-swap (127.0.0.1:11435) in front of llama.cpp's llama-server.
+$engineUrl = 'http://127.0.0.1:11435'
+$swapExe = Join-Path $root 'stack\llama\bin\llama-swap.exe'
+if (-not (Get-Json "$engineUrl/health")) {
+    $installed = Test-Path -LiteralPath $swapExe
+    Add-Check 'engine' 'Base' 'Model engine (llama.cpp)' 'fail' $(if ($installed) { 'Installed but not running.' } else { 'Not installed.' }) $(if ($installed) { 'Start AWC from the tray (Start AI Workstation).' } else { 'Install "llama.cpp" on the Modules tab (or run stack\llama\Install-LlamaCpp.ps1).' }) $(if ($installed) { 'start-awc' } else { '' })
 } else {
-    Add-Check 'ollama' 'Base' 'Ollama (runs the model)' 'ok' "Running, version $($version.version)."
-    $tags = Get-Json "$ollamaUrl/api/tags"
-    $names = @($tags.models | ForEach-Object { $_.name })
-    if ($names -contains $model) { Add-Check 'model' 'Base' "Chat model $model" 'ok' 'Downloaded.' }
-    else { Add-Check 'model' 'Base' "Chat model $model" 'fail' 'Not downloaded.' "Run: ollama pull $model (about 6 GB)." }
-    if ($names -contains 'all-minilm:22m') { Add-Check 'embed' 'Base' 'Memory search model (all-minilm:22m)' 'ok' 'Downloaded.' }
-    else { Add-Check 'embed' 'Base' 'Memory search model (all-minilm:22m)' 'warn' 'Not downloaded, so memory cannot search.' 'Run: ollama pull all-minilm:22m' }
-    $ctx = if ($config.ollama.context_length) { [int]$config.ollama.context_length } else { 0 }
-    if ($ctx -ge 16384) { Add-Check 'context' 'Base' 'Context size' 'ok' "$([int]($ctx / 1024))K tokens, so long tool results are not cut off." }
-    else { Add-Check 'context' 'Base' 'Context size' 'warn' 'Ollama uses its small default context, which cuts long prompts and causes made-up answers.' 'Set ollama.context_length to 32768 in config.json and restart AWC.' }
-    $ps = Get-Json "$ollamaUrl/api/ps"
-    $loaded = @($ps.models) | Where-Object { $_.name -eq $model } | Select-Object -First 1
-    if ($loaded) {
-        $pct = if ($loaded.size -gt 0) { [int](100 * $loaded.size_vram / $loaded.size) } else { 0 }
-        $status = if ($pct -ge 90) { 'ok' } else { 'info' }
-        Add-Check 'gpu-split' 'Base' 'Model on the graphics card' $status "$pct% of the model is on the graphics card ($([math]::Round($loaded.size_vram / 1GB, 1)) of $([math]::Round($loaded.size / 1GB, 1)) GB); the rest runs from RAM, which is slower." $(if ($pct -lt 90) { 'Close games or GPU jobs (for example MLAT training) to free graphics memory, then ask again.' } else { '' })
-    } else {
-        Add-Check 'gpu-split' 'Base' 'Model on the graphics card' 'info' 'The model is not loaded right now; Ollama loads it on the first question (about 10 s).'
-    }
-}
-$smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    Add-Check 'engine' 'Base' 'Model engine (llama.cpp)' 'ok' 'Running (llama-swap on port 11435).'
+    $names = @((Get-Json "$engineUrl/v1/models").data | ForEach-Object { $_.id })
+    $files = Join-Path $root 'stack\llama\models'
+    if ($names -contains $model -and (Test-Path (Join-Path $files 'Qwen3.5-9B-Q4_K_M.gguf'))) { Add-Check 'model' 'Base' "Chat model $model" 'ok' 'Downloaded.' }
+    else { Add-Check 'model' 'Base' "Chat model $model" 'fail' 'Not downloaded.' 'Install "llama.cpp" again on the Modules tab (about 6 GB).' }
+    if ($names -contains 'all-minilm:22m' -and (Test-Path (Join-Path $files 'all-MiniLM-L6-v2-f16.gguf'))) { Add-Check 'embed' 'Base' 'Memory search model (all-minilm:22m)' 'ok' 'Downloaded.' }
+    else { Add-Check 'embed' 'Base' 'Memory search model (all-minilm:22m)' 'warn' 'Missing, so memory cannot search.' 'Install "llama.cpp" again on the Modules tab.' }
+    $yaml = try { Get-Content -LiteralPath (Join-Path $root 'stack\llama\llama-swap.yaml') -Raw } catch { '' }
+    $ctx = if ($yaml -match '--ctx-size (\d+)') { [int]$Matches[1] } else { 0 }
+    if ($ctx -ge 16384) { Add-Check 'context' 'Base' 'Context size' 'ok' "$([int]($ctx / 1024))K tokens. A prompt that does not fit is refused, never cut silently." }
+    else { Add-Check 'context' 'Base' 'Context size' 'warn' 'The context window is small, so long tasks will not fit.' 'Set --ctx-size 32768 in stack\llama\llama-swap.yaml and restart AWC.' }
+    $loaded = @((Get-Json "$engineUrl/running").running) | Where-Object { $_.model -eq $model } | Select-Object -First 1
+    if ($loaded) { Add-Check 'gpu-split' 'Base' 'Model on the graphics card' 'ok' "Loaded ($($loaded.state)). It is set to sit entirely on the graphics card." }
+    else { Add-Check 'gpu-split' 'Base' 'Model on the graphics card' 'info' 'Not loaded right now; it loads on the first question (about 6 s).' }
+}$smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
 if ($smi) {
     $q = Invoke-Native $smi.Source @('--query-gpu=name,memory.used,memory.total', '--format=csv,noheader,nounits')
     if ($q.Ok) {
@@ -202,8 +195,8 @@ if (Test-Path -LiteralPath $backupFile) {
 # ---------- 5. End to end: the model uses a tool ----------
 if ($Full) {
     $keyPath = Join-Path $secrets 'tools-key.txt'
-    if (-not $version -or -not $health -or -not (Test-Path $keyPath)) {
-        Add-Check 'e2e' 'End to end' 'Model uses a tool' 'skip' 'Skipped: Ollama or the tool server is down (see above).'
+    if (-not (Get-Json "$engineUrl/health") -or -not $health -or -not (Test-Path $keyPath)) {
+        Add-Check 'e2e' 'End to end' 'Model uses a tool' 'skip' 'Skipped: the model engine or the tool server is down (see above).'
     } else {
         $started = Get-Date
         try {
@@ -215,18 +208,19 @@ if ($Full) {
             $system = (@($wiring.base_prompt, $wiring.plugs.'webui-memory'.instructions) | Where-Object { $_ }) -join "`n`n"
             [void]$messages.Add(@{ role = 'system'; content = $system })
             [void]$messages.Add(@{ role = 'user'; content = 'What do you remember about my projects? Answer in one short sentence.' })
-            $body = @{ model = $model; messages = $messages; tools = @($tool); stream = $false; options = @{ num_predict = 1500; temperature = 0 } }
-            $r1 = Invoke-RestMethod -Uri "$ollamaUrl/api/chat" -Method Post -Body ($body | ConvertTo-Json -Depth 10) -ContentType 'application/json' -TimeoutSec 240
-            $call = @($r1.message.tool_calls) | Select-Object -First 1
+            $body = @{ model = $model; messages = $messages; tools = @($tool); stream = $false; max_tokens = 1500; temperature = 0 }
+            $r1 = Invoke-RestMethod -Uri "$engineUrl/v1/chat/completions" -Method Post -Body ($body | ConvertTo-Json -Depth 10) -ContentType 'application/json' -TimeoutSec 240
+            $reply = $r1.choices[0].message
+            $call = @($reply.tool_calls) | Select-Object -First 1
             if (-not $call) { throw 'The model answered without using the tool.' }
-            $q = [string]$call.function.arguments.query
+            $q = [string](([string]$call.function.arguments | ConvertFrom-Json).query)
             $facts = Invoke-RestMethod -Uri "http://127.0.0.1:$toolsPort/memory/recall" -Method Post -Headers @{ Authorization = "Bearer $key" } -Body (@{ query = $(if ($q) { $q } else { 'projects' }) } | ConvertTo-Json) -ContentType 'application/json' -TimeoutSec 30
-            [void]$messages.Add($r1.message)
-            [void]$messages.Add(@{ role = 'tool'; tool_name = 'recall_facts'; content = ($facts | ConvertTo-Json -Compress) })
+            [void]$messages.Add(@{ role = 'assistant'; content = $reply.content; tool_calls = @($reply.tool_calls) })
+            [void]$messages.Add(@{ role = 'tool'; tool_call_id = $call.id; content = ($facts | ConvertTo-Json -Compress) })
             $body.messages = $messages
-            $r2 = Invoke-RestMethod -Uri "$ollamaUrl/api/chat" -Method Post -Body ($body | ConvertTo-Json -Depth 10) -ContentType 'application/json' -TimeoutSec 240
+            $r2 = Invoke-RestMethod -Uri "$engineUrl/v1/chat/completions" -Method Post -Body ($body | ConvertTo-Json -Depth 10) -ContentType 'application/json' -TimeoutSec 240
             $secs = [int]((Get-Date) - $started).TotalSeconds
-            if (-not $r2.message.content) { throw 'The model did not answer after the tool result.' }
+            if (-not $r2.choices[0].message.content) { throw 'The model did not answer after the tool result.' }
             Add-Check 'e2e' 'End to end' 'Model uses a tool' 'ok' "The model called recall_facts, memory answered with $(@($facts.facts).Count) fact(s), and the model replied ($secs s)."
         } catch {
             Add-Check 'e2e' 'End to end' 'Model uses a tool' 'fail' $_.Exception.Message 'Check the items above. If they are all fine, restart AWC from the tray and run this again.'

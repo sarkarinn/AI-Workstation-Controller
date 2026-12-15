@@ -1,0 +1,8 @@
+{
+  "id": "port-godot3",
+  "kind": "upgrade Godot 3 code",
+  "prompt": "scripts/enemy.gd was written for Godot 3 and no longer loads in Godot 4. Port it to Godot 4 so it loads and behaves the same. Keep its variables, signal and functions.",
+  "needs_write": true,
+  "max_steps": 20,
+  "max_minutes": 10
+}

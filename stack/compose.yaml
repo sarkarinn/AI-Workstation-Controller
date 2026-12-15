@@ -13,7 +13,10 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     # First-run defaults only: once saved, Open WebUI keeps its own settings.
     environment:
-      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      # The model engine (llama-swap in front of llama.cpp, on Windows) as an OpenAI-style connection.
+      ENABLE_OLLAMA_API: "false"
+      OPENAI_API_BASE_URL: "http://host.docker.internal:11435/v1"
+      OPENAI_API_KEY: "local"
       ENABLE_WEB_SEARCH: "true"
       WEB_SEARCH_ENGINE: "searxng"
       SEARXNG_QUERY_URL: "http://awc-websearch-searxng:8080/search"

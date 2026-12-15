@@ -1,5 +1,5 @@
 # AI Workstation Monitor v0.8.0-dev - Windows PowerShell 5.1
-# Independent service-health monitor and Ollama diagnostic activity reader.
+# Independent service-health monitor and model-engine activity reader (llama.cpp's log, or Ollama's).
 # The tray owns this process. All paths are relative to this script.
 param(
     [int]$ParentProcessId = 0,
@@ -43,11 +43,10 @@ function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $config.ollama.executable -or -not $config.ollama.models -or
-        -not $config.docker.webui_container -or -not $config.docker.searxng_container) {
-        throw 'config.json is missing required Ollama or Docker settings.'
+    if (-not $config.docker.webui_container -or -not $config.docker.searxng_container) {
+        throw 'config.json is missing required Docker settings.'
     }
-    foreach ($port in @($config.ollama.port, $config.interface.webui_port, $config.interface.searxng_port)) {
+    foreach ($port in @($config.interface.webui_port, $config.interface.searxng_port)) {
         if ([int]$port -lt 1 -or [int]$port -gt 65535) { throw "Invalid port in config.json: $port" }
     }
     return $config
@@ -211,6 +210,12 @@ function Protect-Outputs([datetime]$Now) {
 }
 
 function Process-OllamaLine([string]$Line) {
+    if ($Line -match 'exceeds the available context size') {
+        # llama.cpp refused a prompt that does not fit the context window (it never cuts it silently).
+        try { Write-JsonSnapshot $warningPath ([ordered]@{ kind = 'too-long'; limit = 32768; prompt = 0; at = (Get-Date).ToString('o') }) } catch { }
+        Add-FeedEvent 'model' 'prompt too long' 'A request was bigger than the 32K context and was refused.' 'warning'
+        return
+    }
     if ($Line -match 'truncating input') {
         # Ollama cut a prompt to fit the context window: answers may be based on missing text.
         $limit = if ($Line -match 'limit=(\d+)') { [int]$Matches[1] } else { 0 }
@@ -223,7 +228,7 @@ function Process-OllamaLine([string]$Line) {
         Add-FeedEvent 'model' 'prompt cut short' "$prompt tokens into a $limit-token context" 'warning'
         return
     }
-    if ($Line -match 'llama-server completion request') {
+    if ($Line -match 'llama-server completion request' -or $Line -match 'launch_slot_.*processing task') {
         if (-not $script:inferenceActive) { Add-FeedEvent 'model' 'thinking' 'The model started on a request.' 'working' }
         $script:inferenceActive = $true
         $script:inferenceState = 'Thinking'
@@ -299,7 +304,8 @@ catch { Write-MonitorError -ErrorRecord $_; Write-Error $_.Exception.Message; ex
 
 $statusPath = Join-Path $runtimeDir 'Workstation-Status.json'
 $activityPath = Join-Path $runtimeDir 'Workstation-Activity.json'
-$diagnosticPath = Join-Path $runtimeDir 'Ollama-stderr.log'
+# llama-swap writes llama-server's output to runtime\llamacpp.log (Set-AWCModule.ps1 starts it).
+$diagnosticPath = Join-Path $runtimeDir $(if ($settings.engine -eq 'ollama') { 'Ollama-stderr.log' } else { 'llamacpp.log' })
 $warningPath = Join-Path $runtimeDir 'Workstation-Warning.json'
 $feedPath = Join-Path $runtimeDir 'host-activity.log'
 $leaseDir = Join-Path $runtimeDir 'signals\leases'
@@ -315,7 +321,7 @@ $script:lastLeaseEnd = [datetime]::MinValue
 $script:lastOutputsScan = Get-Date
 $nextOutputsScan = Get-Date
 $healthInterval = [Math]::Max(1, [Math]::Min(60, [int]$settings.monitor.interval_seconds))
-$ollamaUrl = 'http://127.0.0.1:' + [int]$settings.ollama.port + '/api/tags'
+$ollamaUrl = if ($settings.engine -eq 'ollama') { 'http://127.0.0.1:' + [int]$settings.ollama.port + '/api/tags' } else { 'http://127.0.0.1:11435/v1/models' }
 $webuiUrl = 'http://127.0.0.1:' + [int]$settings.interface.webui_port + '/api/config'
 $searxUrl = 'http://127.0.0.1:' + [int]$settings.interface.searxng_port + '/'
 $script:logPosition = 0L
@@ -373,7 +379,7 @@ try {
             $nextHealthCheck = $now.AddSeconds($healthInterval)
             try {
                 $status = [ordered]@{
-                    Ollama = Test-Endpoint $ollamaUrl 'models'
+                    Ollama = Test-Endpoint $ollamaUrl $(if ($settings.engine -eq 'ollama') { 'models' } else { 'data' })
                     WebUI = Test-Endpoint $webuiUrl 'Open WebUI'
                     SearXNG = Test-Endpoint $searxUrl 'SearXNG'
                     CheckedAt = (Get-Date).ToString('o')

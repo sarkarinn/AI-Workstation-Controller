@@ -13,7 +13,7 @@
     "open": "http://localhost:3088",
     "after_install": "Open the Mem0 dashboard (http://localhost:3088), create an API key, save it in a text file and run .\\Setup-AWC.ps1 -Mem0KeyFile <that file>.",
     "wires": [
-        { "id": "mem0-ollama", "to": "ollama", "fixed": true, "title": "Mem0 and Ollama",
-          "summary": "Mem0 uses Ollama's small all-minilm model to find memories by meaning, not just by matching words." }
+        { "id": "mem0-model", "to": "llamacpp", "fixed": true, "title": "Mem0 and the model",
+          "summary": "Mem0 uses the small all-minilm model in the model engine to find memories by meaning, not just by matching words." }
     ]
 }

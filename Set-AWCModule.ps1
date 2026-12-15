@@ -9,6 +9,7 @@
 #   .\Set-AWCModule.ps1 -Action Install -Id searxng  install one module
 #   .\Set-AWCModule.ps1 -Action StartPrograms        start installed modules that are Windows programs
 #   .\Set-AWCModule.ps1 -Action StopPrograms         stop them (Workstation-Service.ps1 calls both)
+#   .\Set-AWCModule.ps1 -Action StopPrograms -Id llamacpp   only that one (the Status tab's model engine button)
 # Add -Json for machine-readable output (the AWC window uses it). List also saves its result
 # in runtime\modules.json, which the window reads when it opens.
 param(
@@ -195,10 +196,18 @@ try {
             else { foreach ($m in $r.modules) { "{0,-12} {1,-14} {2}" -f $m.name, $(if (-not $m.installed) { 'not installed' } elseif ($m.running) { 'running' } elseif ($null -eq $m.running) { 'installed' } else { 'stopped' }), $m.detail } }
         }
         'StartPrograms' {
-            foreach ($m in Read-Modules) { if ($m.run.exe -and $m.install.start -ne $false) { $text = Start-ModuleProgram $m; if (-not $Json) { $text } } }
+            foreach ($m in Read-Modules) { if ($m.run.exe -and $m.install.start -ne $false -and (-not $Id -or $m.id -eq $Id)) { $text = Start-ModuleProgram $m; if (-not $Json) { $text } } }
         }
         'StopPrograms' {
-            foreach ($m in Read-Modules) { if ($m.run.exe) { foreach ($p in Get-ModuleProcesses $m) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } } }
+            foreach ($m in Read-Modules) {
+                if (-not $m.run.exe -or ($Id -and $m.id -ne $Id)) { continue }
+                foreach ($p in Get-ModuleProcesses $m) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+                # Programs the module starts itself (llama-swap starts llama-server), so none is left holding the graphics card.
+                foreach ($child in @($m.run.children)) {
+                    if (-not $child) { continue }
+                    foreach ($p in Get-ModuleProcesses ([pscustomobject]@{ run = [pscustomobject]@{ exe = [string]$child } })) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+                }
+            }
         }
         'Install' {
             $m = Read-Modules | Where-Object { $_.id -eq $Id } | Select-Object -First 1

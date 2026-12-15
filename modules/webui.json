@@ -13,7 +13,7 @@
     "open": "http://localhost:3000",
     "after_install": "Open http://localhost:3000 and create your account (the first one is the admin), then press Repair on the Wiring tab.",
     "wires": [
-        { "id": "webui-ollama", "to": "ollama", "fixed": true, "title": "Open WebUI and Ollama",
+        { "id": "webui-model", "to": "llamacpp", "fixed": true, "title": "Open WebUI and the model",
           "summary": "Open WebUI sends your chats to the model, and the model's answers come back to the chat." },
         { "id": "webui-memory", "to": "mem0" },
         { "id": "webui-search", "to": "searxng" },

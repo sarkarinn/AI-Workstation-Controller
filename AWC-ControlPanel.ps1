@@ -1,4 +1,4 @@
-﻿# AWC control panel - Windows PowerShell 5.1 (run with -STA)
+# AWC control panel - Windows PowerShell 5.1 (run with -STA)
 # Normally loaded by the tray (AI-Workstation-Tray.ps1) into the robot's own window, as the
 # tabs after Status: -HostForm and -HostTabs are that window and its tab strip. Run on its own
 # (no -HostTabs), it opens its own window, which is handy for testing.
@@ -8,7 +8,7 @@
 #   Live activity  what the assistant and AWC are doing right now, colour-coded
 #   Health         end-to-end checks with plain fixes (Test-AWCHealth.ps1 does the work)
 # Opened from the tray: "Open control panel". Nothing heavy runs unless you press a button,
-# apart from reading the activity files and asking Ollama what is loaded every two seconds.
+# apart from reading the activity files and asking the model engine what is loaded every two seconds.
 param([ValidateSet('Wiring', 'Live', 'Toolbox', 'Health')][string]$Tab = 'Wiring',
       [System.Windows.Forms.Form]$HostForm = $null, [System.Windows.Forms.TabControl]$HostTabs = $null)
 $embedded = [bool]$HostTabs
@@ -264,14 +264,14 @@ function Get-WirePoints($Wire) {
 }
 # Colour shows health only, the same for every wire: green working, amber needs repair, red the last
 # test failed, grey not known yet, dashed pulled out. Built-in wires (which cannot be pulled out) are
-# marked with a padlock, not a colour. A built-in wire's health comes from Ollama answering (checked
+# marked with a padlock, not a colour. A built-in wire's health comes from the model engine answering (checked
 # every 5 seconds while this tab is open); a plug's comes from the wiring check.
 function Get-WireLook($Wire) {
     $t = $script:wireTests[$Wire.Id]
     if ($t -and -not $t.Ok) { return @{ Color = $cRed; Width = 4; Dashed = $false; Word = 'Last test failed' } }
     if ($Wire.Fixed) {
         if ($null -eq $script:ollamaUp) { return @{ Color = $cMuted; Width = 3; Dashed = $false; Word = 'Built in (checking...)' } }
-        if (-not $script:ollamaUp) { return @{ Color = $cAmber; Width = 4; Dashed = $false; Word = 'Built in, but Ollama is not answering' } }
+        if (-not $script:ollamaUp) { return @{ Color = $cAmber; Width = 4; Dashed = $false; Word = 'Built in, but the model engine is not answering' } }
         return @{ Color = $cGreen; Width = 4; Dashed = $false; Word = 'Built in, working' }
     }
     $p = $script:plugState[$Wire.Id]
@@ -457,7 +457,7 @@ $wiringHelp = New-Button 'How the wiring works...' 'Explain the boxes, wires and
 $wiringHelp.add_Click({
     [void][System.Windows.Forms.MessageBox]::Show($form, ('A dashed wire is a link that can exist but is pulled out: drag from one box to the other, or choose it and press Plug in. ' +
         'Pairs with no wire have no sensible link.' + "`r`n`r`n" +
-        'The model (Ollama) only thinks: it cannot reach memory, search or the VMs by itself, so Open WebUI and OpenHands call them for it and hand it the results. ' +
+        'The model (llama.cpp) only thinks: it cannot reach memory, search or the VMs by itself, so Open WebUI and OpenHands call them for it and hand it the results. ' +
         'That is why the wires you can plug in start at those two apps.' + "`r`n`r`n" +
         'Wires with a padlock are built in: the apps, and Mem0''s memory search, need the model to work at all.' + "`r`n`r`n" +
         'Colours show health only: green working, amber needs repair, red last test failed, grey not known yet.'), 'How the wiring works')
@@ -744,21 +744,22 @@ $script:psTask = $null; $script:healthTask = $null
 $script:nextModelCheck = [datetime]::MinValue; $script:nextVmCheck = [datetime]::MinValue
 function Update-LiveHeader([datetime]$Now) {
     if ($script:psTask -and $script:psTask.IsCompleted) {
-        $text = 'Model: Ollama is not answering. Start AWC from the tray.'
+        $text = 'Model: the model engine (llama.cpp) is not answering. Start AWC from the tray.'
         $color = $cRed
         if ($script:psTask.Status -eq 'RanToCompletion') {
             try {
                 $ps = $script:psTask.Result | ConvertFrom-Json
-                $m = @($ps.models) | Select-Object -First 1
+                $m = @($ps.running) | Where-Object { $_.model -ne 'all-minilm:22m' } | Select-Object -First 1
                 $activity = ''
                 try {
                     $a = Get-Content -LiteralPath (Join-Path $runtimeDir 'Workstation-Activity.json') -Raw | ConvertFrom-Json
                     if ($a.state -and ($Now - [datetime]::Parse([string]$a.checkedAt)).TotalSeconds -lt 10) { $activity = " Now: $($a.state.ToLower())." }
                 } catch { }
-                if ($m) {
-                    $pct = if ($m.size -gt 0) { [int](100 * $m.size_vram / $m.size) } else { 0 }
-                    $until = try { ' Unloads at ' + ([datetime]::Parse([string]$m.expires_at)).ToString('HH:mm') + '.' } catch { '' }
-                    $text = "Model: $($m.name) loaded, $pct% on the graphics card, context $([int]($m.context_length / 1024))K.$activity$until"
+                if ($m -and $m.state -ne 'ready') {
+                    $text = "Model: $($m.model) is $($m.state).$activity"; $color = $cMuted
+                } elseif ($m) {
+                    $until = if ($m.ttl) { " Frees the graphics card after $([int]($m.ttl / 60)) idle minutes." } else { '' }
+                    $text = "Model: $($m.model) loaded on the graphics card, context 32K.$activity$until"
                     $color = if ($activity) { $cBlue } else { $cGreen }
                 } else { $text = 'Model: not loaded (it loads on the next question, about 10 seconds).'; $color = $cMuted }
             } catch { }
@@ -768,7 +769,7 @@ function Update-LiveHeader([datetime]$Now) {
     }
     if (-not $script:psTask -and $Now -ge $script:nextModelCheck) {
         $script:nextModelCheck = $Now.AddSeconds(2)
-        $script:psTask = $script:http.GetStringAsync('http://127.0.0.1:11434/api/ps')
+        $script:psTask = $script:http.GetStringAsync('http://127.0.0.1:11435/running')
     }
     if ($script:healthTask -and $script:healthTask.IsCompleted) {
         $text = 'VMs: the AWC tool server is not answering.'
@@ -812,7 +813,7 @@ function Update-BoardHealth([datetime]$Now) {
         $script:ollamaTask = $null
     }
     if (-not $script:boardTask -and $Now -ge $script:nextBoardCheck) {
-        if (-not $script:ollamaTask) { $script:ollamaTask = $script:http.GetStringAsync('http://127.0.0.1:11434/api/version') }
+        if (-not $script:ollamaTask) { $script:ollamaTask = $script:http.GetStringAsync('http://127.0.0.1:11435/health') }
         $script:nextBoardCheck = $Now.AddSeconds(5)
         $script:boardTask = $script:http.GetStringAsync("http://127.0.0.1:$toolsPort/health")
     }
@@ -1256,6 +1257,10 @@ $moduleHelp.add_Click({
         'modules\README.md explains every field.'), 'How to add a module')
 })
 
+# ===================================================== Work orders =====================================================
+# Claude's small jobs for the local model: brief, exact prompt, fill gauge, result and scorecard (its own file).
+. (Join-Path $root 'AWC-WorkOrders.ps1')
+
 # ---------- timer: jobs, live feed, header ----------
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1000
@@ -1278,7 +1283,7 @@ $tabs.add_SelectedIndexChanged({
     if ($tabs.SelectedTab -eq $modulesPage) { Show-Modules }
 })
 function Select-AWCPanelTab([string]$Name) {
-    switch ($Name) { 'Wiring' { $tabs.SelectedTab = $wiringPage } 'Live' { $tabs.SelectedTab = $livePage } 'Toolbox' { $tabs.SelectedTab = $toolboxPage } 'Health' { $tabs.SelectedTab = $healthPage } 'Modules' { $tabs.SelectedTab = $modulesPage } }
+    switch ($Name) { 'Wiring' { $tabs.SelectedTab = $wiringPage } 'Live' { $tabs.SelectedTab = $livePage } 'Toolbox' { $tabs.SelectedTab = $toolboxPage } 'Health' { $tabs.SelectedTab = $healthPage } 'Modules' { $tabs.SelectedTab = $modulesPage } 'WorkOrders' { $tabs.SelectedTab = $woPage } }
 }
 $script:panelStarted = $false
 function Start-AWCPanel {
@@ -1294,6 +1299,7 @@ function Stop-AWCPanel {
     $timer.Stop()
     foreach ($job in $script:jobs) { Remove-Item -LiteralPath $job.Out -ErrorAction SilentlyContinue }
     $timer.Dispose(); $script:http.Dispose()
+    if ($woTimer) { $woTimer.Stop(); $woTimer.Dispose() }
 }
 if ($embedded) { return }
 $form.add_Shown({ Start-AWCPanel; Select-AWCPanelTab $Tab })

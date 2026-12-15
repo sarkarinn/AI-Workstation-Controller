@@ -10,7 +10,7 @@ test travels the same network path that app uses.
   mcp_call  an MCP tools/call that must not report an error
   facts     a recall_facts answer (a list of facts, possibly empty)
   results   SearXNG results (at least one)
-  model:X   Ollama's /api/tags must list model X
+  model:X   the model engine's /v1/models must list model X
   embed     an embedding answer with at least one number
   run       a run_in_vm answer with exit code 0
   ok        any 2xx answer
@@ -41,7 +41,7 @@ def judge(read, data):
         return n > 0, f"{n} results"
     if read.startswith("model:"):
         want = read[6:]
-        names = [m.get("name") for m in data.get("models", [])]
+        names = [m.get("id") for m in data.get("data", [])] + [m.get("name") for m in data.get("models", [])]
         return want in names, (f"{want} is installed" if want in names else f"{want} is missing")
     if read == "embed":
         emb = data.get("embeddings") or data.get("data") or []

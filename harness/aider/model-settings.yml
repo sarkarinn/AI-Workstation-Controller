@@ -1,0 +1,11 @@
+# Aider settings for AWC's local Qwen (llama-swap on the host). Thinking off for agent work, as in
+# OpenHands and the harness's own loop; whole-file edits, which suit small models best.
+- name: openai/qwen3.5:9b
+  edit_format: whole
+  use_repo_map: true
+  extra_params:
+    max_tokens: 4096
+    temperature: 0.7
+    extra_body:
+      chat_template_kwargs:
+        enable_thinking: false

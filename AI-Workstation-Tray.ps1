@@ -105,11 +105,10 @@ function Read-WorkstationConfig {
     $configPath = Join-Path $PSScriptRoot 'config.json'
     if (-not (Test-Path -LiteralPath $configPath)) { throw "Missing configuration: $configPath" }
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $config.ollama.executable -or -not $config.ollama.models -or
-        -not $config.docker.webui_container -or -not $config.docker.searxng_container) {
-        throw 'config.json is missing required Ollama or Docker settings.'
+    if (-not $config.docker.webui_container -or -not $config.docker.searxng_container) {
+        throw 'config.json is missing required Docker settings.'
     }
-    foreach ($port in @($config.ollama.port, $config.interface.webui_port, $config.interface.searxng_port)) {
+    foreach ($port in @($config.interface.webui_port, $config.interface.searxng_port)) {
         if ([int]$port -lt 1 -or [int]$port -gt 65535) { throw "Invalid port in config.json: $port" }
     }
     return $config
@@ -618,7 +617,7 @@ $statusHeading.Size = New-Object System.Drawing.Size(115, 22)
 
 $serviceRows = @{}
 $serviceInfo = @(
-    @{ Key='Ollama'; Name='Ollama'; Port=[int]$settings.ollama.port },
+    @{ Key='Ollama'; Name=$(if ($settings.engine -eq 'ollama') { 'Ollama' } else { 'Model (llama.cpp)' }); Port=$(if ($settings.engine -eq 'ollama') { [int]$settings.ollama.port } else { 11435 }) },
     @{ Key='WebUI'; Name='Open WebUI'; Port=[int]$settings.interface.webui_port },
     @{ Key='SearXNG'; Name='SearXNG'; Port=[int]$settings.interface.searxng_port }
 )
@@ -654,7 +653,22 @@ for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
     $valueLabel.Location = New-Object System.Drawing.Point(284, $y)
     $valueLabel.Size = New-Object System.Drawing.Size(115, 25)
     $statusBox.Controls.Add($valueLabel)
-    $serviceRows[$info.Key] = @{ Dot=$dot; Value=$valueLabel }
+
+    # Each row has its own Start / Stop button, which switches only that part on or off.
+    $rowButton = New-Object System.Windows.Forms.Button
+    $rowButton.Text = 'Start'
+    $rowButton.Tag = $info.Key
+    $rowButton.Location = New-Object System.Drawing.Point(410, ($y - 1))
+    $rowButton.Size = New-Object System.Drawing.Size(62, 26)
+    $rowButton.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $rowButton.AccessibleName = "Start or stop $($info.Name)"
+    $rowButton.BackColor = $uiPanel; $rowButton.ForeColor = $uiText
+    $rowButton.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $rowButton.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(106, 112, 119)
+    $rowButton.UseVisualStyleBackColor = $false
+    $rowButton.add_Click({ Invoke-RowAction ([string]$this.Tag) })
+    $statusBox.Controls.Add($rowButton)
+    $serviceRows[$info.Key] = @{ Dot=$dot; Value=$valueLabel; Button=$rowButton; Name=$info.Name }
 }
 
 $activity = New-Object System.Windows.Forms.Label
@@ -771,7 +785,7 @@ function Update-StatusLayout {
     if ($script:layoutInProgress) { return }
     $script:layoutInProgress = $true
     try {
-        $boxWidth = [math]::Min(600, [math]::Max(420, $statusPage.ClientSize.Width - 24))
+        $boxWidth = [math]::Min(600, [math]::Max(540, $statusPage.ClientSize.Width - 24))
         $statusBox.SetBounds([int](($statusPage.ClientSize.Width - $boxWidth) / 2), 0, $boxWidth, $statusPage.ClientSize.Height)
         $w = $statusBox.ClientSize.Width
         $h = $statusBox.ClientSize.Height
@@ -812,15 +826,16 @@ function Update-StatusLayout {
         $separator.Top = 124 + $used + $delta
         $headingTop = $separator.Bottom + 5
         $serviceHeading.Location = New-Object System.Drawing.Point(42, $headingTop)
-        $portHeading.Location = New-Object System.Drawing.Point(($w - 213), $headingTop)
-        $statusHeading.Location = New-Object System.Drawing.Point(($w - 136), $headingTop)
+        $portHeading.Location = New-Object System.Drawing.Point(($w - 283), $headingTop)
+        $statusHeading.Location = New-Object System.Drawing.Point(($w - 206), $headingTop)
         $serviceShift = $used + $delta + 24
         for ($i = 0; $i -lt $serviceInfo.Count; $i++) {
             $key = $serviceInfo[$i].Key
             $row = $serviceRows[$key]
             $row.Dot.Top = 147 + ($i * 30) + $serviceShift
             $row.Value.Top = 139 + ($i * 30) + $serviceShift
-            $row.Value.Left = $w - 136
+            $row.Value.Left = $w - 206
+            $row.Button.Top = 138 + ($i * 30) + $serviceShift; $row.Button.Left = $w - 80
         }
         # Move the other service labels as a group (they were not stored in the map).
         foreach ($control in $statusBox.Controls) {
@@ -829,7 +844,7 @@ function Update-StatusLayout {
             }
             if ($control -is [System.Windows.Forms.Label] -and $control.Tag -eq 'ServicePort') {
                 $control.Top = [int]$control.AccessibleDescription + $serviceShift
-                $control.Left = $w - 213
+                $control.Left = $w - 283
             }
         }
         $activity.Top = 232 + $serviceShift + $optionalHeight
@@ -903,7 +918,7 @@ function Read-ActivitySignal {
     }
 }
 
-# Context warning written by the monitor when Ollama truncates a prompt.
+# Context warning written by the monitor when a prompt did not fit the model's window.
 $warningFile = Join-Path $runtimeDir 'Workstation-Warning.json'
 $script:warningText = ''
 $script:warningUntil = [datetime]::MinValue
@@ -1072,6 +1087,7 @@ function Update-View {
         $activity.Text = 'Last checked ' + $script:lastChecked.ToString('HH:mm:ss')
 
     }
+    Update-RowButtons
     Set-MascotState $mascotState
 }
 
@@ -1103,6 +1119,61 @@ function Begin-Operation([string]$Action) {
     }
 }
 
+# Per-row Start / Stop. Each switches only its own part on or off; the big Start and Stop still do everything.
+$script:rowPending = @{}
+function Get-RowRunning([string]$Key) {
+    if ($Key -in @('Ollama','WebUI','SearXNG')) { return [bool]($script:latest -and [string]$script:latest.$Key -eq 'Running') }
+    $item = $optionalServices | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
+    return [bool]($item -and $item.State -eq 'Ready')
+}
+function Start-Docker([string[]]$Arguments) {
+    Start-Process -FilePath 'docker.exe' -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+}
+function Invoke-RowAction([string]$Key) {
+    if ($script:rowPending[$Key]) { return }
+    $start = -not (Get-RowRunning $Key)
+    $verb = if ($start) { 'start' } else { 'stop' }
+    $name = $serviceRows[$Key].Name
+    try {
+        switch ($Key) {
+            'Ollama' {
+                if ($settings.engine -eq 'ollama') { throw 'Ollama is started and stopped with the whole workstation.' }
+                [void](Start-HiddenScript (Join-Path $root 'Set-AWCModule.ps1') $(if ($start) { '-Action StartPrograms -Id llamacpp' } else { '-Action StopPrograms -Id llamacpp' }))
+            }
+            'WebUI' {
+                # Open WebUI gets its tools from the tool server, so starting it starts that too.
+                if ($start) { [void](Start-Docker @('start', 'awc-tool-server', [string]$settings.docker.webui_container)) }
+                else { [void](Start-Docker @('stop', [string]$settings.docker.webui_container)) }
+            }
+            'SearXNG' { [void](Start-Docker @($verb, [string]$settings.docker.searxng_container)) }
+            'OpenHands' { [void](Start-Docker @($verb, 'awc-coding-openhands')) }
+            'Mem0' {
+                if ($start) { [void](Start-Docker @('start', 'awc-memory-database', 'awc-memory-mem0', 'awc-memory-dashboard')) }
+                else { [void](Start-Docker @('stop', 'awc-memory-dashboard', 'awc-memory-mem0', 'awc-memory-database')) }
+            }
+            default {
+                $item = $optionalServices | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
+                if ($item -and $item.VM) { Start-VMAction $item $(if ($start) { 'On' } else { 'Off' }) } else { throw "there is no start or stop for it." }
+            }
+        }
+        $script:rowPending[$Key] = @{ Start = $start; Until = (Get-Date).AddSeconds(45) }
+        $script:optionalNextCheck = [datetime]::MinValue
+        $script:vmRefreshUntil = (Get-Date).AddSeconds(45)
+        $script:message = if ($start) { "Starting $name..." } else { "Stopping $name..." }
+    } catch { $script:message = "Could not $verb $name`: " + $_.Exception.Message }
+    Update-View
+}
+function Update-RowButtons {
+    $busy = $script:phase -eq 'Executing' -or $script:phase -eq 'Verifying'
+    foreach ($key in @($serviceRows.Keys)) {
+        $row = $serviceRows[$key]
+        $running = Get-RowRunning $key
+        $pending = $script:rowPending[$key]
+        if ($pending -and ($running -eq $pending.Start -or (Get-Date) -gt $pending.Until)) { $script:rowPending.Remove($key); $pending = $null }
+        $row.Button.Enabled = -not $busy -and -not $pending -and -not ($key -eq 'Ollama' -and $settings.engine -eq 'ollama')
+        $row.Button.Text = if ($pending) { '...' } elseif ($running) { 'Stop' } else { 'Start' }
+    }
+}
 $openAction = { Start-Process $webUrl }
 $showAction = { Open-ControlPanel 'Status' }
 $openItem.add_Click($openAction)

@@ -1,4 +1,4 @@
-﻿# AWC wiring board - Windows PowerShell 5.1
+# AWC wiring board - Windows PowerShell 5.1
 # Plugs modules into each other and tells the model how to use them. wiring.json holds
 # each plug: connected or not, a plain one-line summary, the instructions pushed into
 # the model's prompt, and starter prompts for a new Open WebUI chat.
@@ -8,7 +8,7 @@
 #   .\Set-AWCWiring.ps1 -Action Disconnect -Plug webui-vm   unplug: reverses it cleanly
 #   .\Set-AWCWiring.ps1 -Action Repair                 push everything again
 #   .\Set-AWCWiring.ps1 -Action Test -Plug webui-memory     test one wire live, from inside the app
-#                      (also webui-ollama, openhands-ollama, mem0-ollama: built in, test only)
+#                      (also webui-model, openhands-model, mem0-model: built in, test only)
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -Text '...'
 #   .\Set-AWCWiring.ps1 -Action SetInstructions -Plug webui-vm -TextFile notes.txt
 #   .\Set-AWCWiring.ps1 -Action SetInternetForTasks -Enabled false
@@ -19,7 +19,7 @@ param(
     [ValidateSet('Status', 'Apply', 'Repair', 'Connect', 'Disconnect', 'Test', 'SetInstructions', 'SetBasePrompt', 'SetInternetForTasks')]
     [string]$Action,
     # A plug from wiring.json, or a built-in wire from a module file (modules\*.json), such as
-    # webui-ollama: built-in wires can be tested, not unplugged.
+    # webui-model: built-in wires can be tested, not unplugged.
     [ValidatePattern('^[a-z0-9-]*$')]
     [string]$Plug = '',
     [string]$Text,
@@ -338,7 +338,7 @@ function Invoke-WireTest([string]$Id) {
             $checks += @{ name = 'Kokoro reads a sentence aloud'; url = 'http://awc-voice-kokoro:8880/v1/audio/speech'; body = @{ model = 'kokoro'; input = 'AWC wire test.'; voice = 'af_heart' }; read = 'ok'; timeout = 60 }
         }
         'webui-search' { $checks += @{ name = 'SearXNG returns results'; url = 'http://awc-websearch-searxng:8080/search?q=weather&format=json'; read = 'results' } }
-        'webui-ollama' { $checks += @{ name = "Ollama has $($w.model)"; url = 'http://host.docker.internal:11434/api/tags'; read = "model:$($w.model)" } }
+        'webui-model' { $checks += @{ name = "The model engine offers $($w.model)"; url = 'http://host.docker.internal:11435/v1/models'; read = "model:$($w.model)" } }
         'openhands-vm' {
             $container = 'awc-coding-openhands'
             $url = Get-McpUrl 'vm'
@@ -351,10 +351,10 @@ function Invoke-WireTest([string]$Id) {
             $checks += @{ name = 'OpenHands can see the memory tools (MCP)'; url = $url; body = (& $mcp 'memory' 'tools/list' @{}); read = 'mcp_list' }
             $checks += @{ name = 'Memory answers a search'; url = $url; body = (& $mcp 'memory' 'tools/call' @{ name = 'recall_facts'; arguments = @{ query = 'AWC wire test' } }); read = 'mcp_call' }
         }
-        'openhands-ollama' { $container = 'awc-coding-openhands'; $checks += @{ name = "Ollama has $($w.model)"; url = 'http://host.docker.internal:11434/api/tags'; read = "model:$($w.model)" } }
-        'mem0-ollama' {
+        'openhands-model' { $container = 'awc-coding-openhands'; $checks += @{ name = "The model engine offers $($w.model)"; url = 'http://host.docker.internal:11435/v1/models'; read = "model:$($w.model)" } }
+        'mem0-model' {
             $container = 'awc-memory-mem0'
-            $checks += @{ name = 'Ollama makes a memory-search embedding (all-minilm)'; url = 'http://host.docker.internal:11434/api/embed'; body = @{ model = 'all-minilm:22m'; input = 'AWC wire test' }; read = 'embed' }
+            $checks += @{ name = 'The model engine makes a memory-search embedding (all-minilm)'; url = 'http://host.docker.internal:11435/v1/embeddings'; body = @{ model = 'all-minilm:22m'; input = 'AWC wire test' }; read = 'embed' }
         }
         default {
             # A built-in wire that a module file describes, with its own test: a web address the
