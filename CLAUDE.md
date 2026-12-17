@@ -13,7 +13,7 @@ Read `README.md` (users), `docs/DEVELOPMENT.md` (how it fits together, maturity 
 | Path | What |
 |---|---|
 | `AI-Workstation-Tray.ps1`, `Initialize-AI-Workstation.ps1`, `Launch-AI-Workstation.vbs` | Tray robot and launcher |
-| `AWC-ControlPanel.ps1` | The one window: Status, Wiring, Live activity, Toolbox, Health, Modules |
+| `AWC-ControlPanel.ps1` | The one window: Status (a Start / Stop button per row), Wiring, Live activity, Toolbox, Health, Modules, Work orders |
 | `Workstation-Service.ps1`, `Workstation-Monitor.ps1` | Start/stop, internet leases for VM tasks, Mark-of-the-Web on outputs |
 | `Setup-AWC.cmd` / `Setup-AWC.ps1` | Install and repair; `-Verify` changes nothing |
 | `Set-AWCWiring.ps1` + `wiring.json` + `stack/wiring/` | The plug board: pushes tools, prompts and limits into Open WebUI and OpenHands |

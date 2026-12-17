@@ -7,25 +7,25 @@ The governing practice follows the Creative Director's directive: accessibility 
 ## How it fits together
 
 ```
-Tray (AI-Workstation-Tray.ps1) â”€â”€startsâ”€â”€> Workstation-Service.ps1 â”€â”€> llama-swap + llama.cpp (Windows, 127.0.0.1:11435, started as the llamacpp module)
-   â”‚                                                         â””â”€â”€> docker compose (stack/compose.yaml, project "awc")
-   â”œâ”€â”€ownsâ”€â”€> Workstation-Monitor.ps1 â”€â”€writesâ”€â”€> runtime/Workstation-*.json, runtime/host-activity.log
-   â”‚             â””â”€ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
-   â”œâ”€â”€loadsâ”€â”€> AWC-WindowsActions.ps1 (Allow/Deny window; performs Windows actions)
-   â””â”€â”€hostsâ”€â”€> AWC-ControlPanel.ps1 (Status | Wiring | Live activity | Toolbox | Health | Modules)
-                   â”œâ”€ Set-AWCModule.ps1 â”€â”€> modules/*.json (list, install, start/stop Windows-program modules)
-                   â”œâ”€ Set-AWCWiring.ps1 â”€â”€> wiring.json â”€â”€> Open WebUI (webui.db) + OpenHands (settings volume)
-                   â””â”€ Test-AWCHealth.ps1
+Tray (AI-Workstation-Tray.ps1) ──starts──> Workstation-Service.ps1 ──> llama-swap + llama.cpp (Windows, 127.0.0.1:11435, started as the llamacpp module)
+   │                                                         └──> docker compose (stack/compose.yaml, project "awc")
+   ├──owns──> Workstation-Monitor.ps1 ──writes──> runtime/Workstation-*.json, runtime/host-activity.log
+   │             └─ VM broker: answers internet leases, starts/stops the Non-Persistent VM, marks new outputs
+   ├──loads──> AWC-WindowsActions.ps1 (Allow/Deny window; performs Windows actions)
+   └──hosts──> AWC-ControlPanel.ps1 (Status | Wiring | Live activity | Toolbox | Health | Modules | Work orders)
+                   ├─ Set-AWCModule.ps1 ──> modules/*.json (list, install, start/stop Windows-program modules)
+                   ├─ Set-AWCWiring.ps1 ──> wiring.json ──> Open WebUI (webui.db) + OpenHands (settings volume)
+                   └─ Test-AWCHealth.ps1
 
-Open WebUI â”€â”€OpenAPI /vm, /memoryâ”€â”€â”
-OpenHands  â”€â”€MCP /mcp/<key>/<group>â”´â”€> AWC tool server (127.0.0.1:8765 -> :8000)
-                                         â”œâ”€ awc-vm-net (internal) â”€â”€â”€â”€â”€â”€> awc-vm-persistent (volume awc-vm-home)
-                                         â”œâ”€ awc-vm-nonpersistent-net (internal) â”€> awc-vm-nonpersistent (read-only, tmpfs)
-                                         â”œâ”€ Mem0 (host.docker.internal:8888)
-                                         â””â”€ runtime/signals: activity.log, vm-needed.json, leases/
-Open WebUI â”€â”€> SearXNG, the model engine (host.docker.internal:11435/v1, OpenAI-style), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
-Open WebUI image button â”€â”€> tool server /image/v1 â”€â”€(has llama-swap unload the model)â”€â”€> sd-server (Windows, 127.0.0.1:8190)
-Tool server /windows/* â”€â”€> runtime/signals/windows/<id>.json â”€â”€> tray asks Allow/Deny â”€â”€> <id>.answer.json
+Open WebUI ──OpenAPI /vm, /memory──┐
+OpenHands  ──MCP /mcp/<key>/<group>┴─> AWC tool server (127.0.0.1:8765 -> :8000)
+                                         ├─ awc-vm-net (internal) ──────> awc-vm-persistent (volume awc-vm-home)
+                                         ├─ awc-vm-nonpersistent-net (internal) ─> awc-vm-nonpersistent (read-only, tmpfs)
+                                         ├─ Mem0 (host.docker.internal:8888)
+                                         └─ runtime/signals: activity.log, vm-needed.json, leases/
+Open WebUI ──> SearXNG, the model engine (host.docker.internal:11435/v1, OpenAI-style), Kokoro (awc-voice-kokoro:8880), Docling (awc-docs-docling:5001)
+Open WebUI image button ──> tool server /image/v1 ──(has llama-swap unload the model)──> sd-server (Windows, 127.0.0.1:8190)
+Tool server /windows/* ──> runtime/signals/windows/<id>.json ──> tray asks Allow/Deny ──> <id>.answer.json
 ```
 
 **About the name.** "VM" is the user-facing name for the two locked-down Linux containers. They were called sandboxes until 6 December 2026, when the rename covered the tools, tray, robot text, compose services, volume and image. Windows 10 Home has no Hyper-V, so they are containers and not virtual machines.
@@ -127,7 +127,7 @@ The Persistent VM never gets internet from the broker.
 
 - **Voice:** `awc-voice-kokoro` (kokoro-fastapi CPU v0.8.1, 4 CPUs, 3 GB cap). The plug `webui-voice` sets `audio.tts.*` to Kokoro and `audio.stt.engine` to "" (Open WebUI's own faster-whisper "base", on the CPU). A sentence takes about 3.7 s; Kokoro's audio was transcribed back exactly in 2.6 s.
 - **Documents:** `awc-docs-docling` (docling-serve-cpu v1.21.0, 4 CPUs, 4 GB cap). The plug `webui-docs` sets `rag.content_extraction_engine` to docling and `rag.docling_server_url`. A Word table came back as a Markdown table in 2 s; a 349 KB PDF with tables in 32 s.
-- **Image maker:** `stack/image/Install-ImageMaker.ps1` downloads stable-diffusion.cpp's Windows CUDA 12 build (it includes Pascal, sm_61) and Z-Image Turbo Q4_K with its Qwen3 4B text encoder (Q4_K_M) and the FLUX VAE, pinned by release tag or revision and checked by SHA-256, into `stack/image` (Git-ignored); stalled downloads resume. sd-server runs with `--offload-to-cpu --steps 8 --cfg-scale 1.0 --weight-residency-ttl 0 --vae-tiling`, so it holds no memory while idle. Without `--vae-tiling` the 1024Ã—1024 decode asked for 7.7 GB on an 8 GB card and took 62 s instead of 13 s. The plug `webui-image` adds the image connection `awc-image` (`images.connections`), turns image generation on and sets the default image model. Ollama's own image generation is macOS-only, so it was not an option.
+- **Image maker:** `stack/image/Install-ImageMaker.ps1` downloads stable-diffusion.cpp's Windows CUDA 12 build (it includes Pascal, sm_61) and Z-Image Turbo Q4_K with its Qwen3 4B text encoder (Q4_K_M) and the FLUX VAE, pinned by release tag or revision and checked by SHA-256, into `stack/image` (Git-ignored); stalled downloads resume. sd-server runs with `--offload-to-cpu --steps 8 --cfg-scale 1.0 --weight-residency-ttl 0 --vae-tiling`, so it holds no memory while idle. Without `--vae-tiling` the 1024×1024 decode asked for 7.7 GB on an 8 GB card and took 62 s instead of 13 s. The plug `webui-image` adds the image connection `awc-image` (`images.connections`), turns image generation on and sets the default image model. Ollama's own image generation is macOS-only, so it was not an option.
 
 ### Windows actions (`AWC-WindowsActions.ps1`, loaded by the tray)
 
@@ -188,7 +188,7 @@ The model's context window (`--ctx-size`; Ollama's `num_ctx` before the switch) 
 
 The old volume `awc-sandbox-home` is kept as a backup of the VM files from before the rename. It can be deleted once Michael is happy. Docker's VM is capped at 8 GB in `%USERPROFILE%\.wslconfig`.
 
-## Maturity (7 December 2026)
+## Maturity (17 December 2026)
 
 | Capability | Level | Evidence |
 |---|---|---|
@@ -203,13 +203,13 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | Wiring board | Functional | All five plugs Connected; unplugging and plugging back in webui-memory removed and restored the tools, starters and connection |
 | OpenHands to VMs and memory | Prototype | MCP initialize and tools/list work from inside the OpenHands container; not yet used in a real OpenHands task |
 | Health checks and fixes | Functional | All pass; the `fix-search` repair took SearXNG from 0 to 50+ results; the end-to-end test passes in about 28 s |
-| Control panel | Functional | All three tabs checked on screen |
+| Control panel | Functional | All tabs checked on screen; the Status tab's per-row Start / Stop buttons show the right labels and the model row's start and stop were tested (other rows not pressed yet) |
 | Check-only setup | Functional | `-Verify` ran clean on this account; not yet run as "Agentic Developer" |
 | Update mechanism | Prototype | Check-only run works; the install and rollback paths have not been exercised |
 | Clean-PC setup | Prototype | `Setup-AWC.ps1` reruns cleanly here; not tried on a fresh Windows install |
 | Tray timer crash | Unresolved | `PipelineStoppedException` seen once in November and not since |
 | Documents (Docling) | Functional | A Word table came back as a Markdown table in 2.1 s; a 349 KB PDF in 32 s; the webui-docs wire test passes |
-| Image maker | Functional | 1024Ã—1024 Z-Image Turbo picture in 77 s through the tool server (61 s drawing, 13 s decoding with VAE tiling, 140 s without); Qwen moved out first and the card empty afterwards |
+| Image maker | Functional | 1024×1024 Z-Image Turbo picture in 77 s through the tool server (61 s drawing, 13 s decoding with VAE tiling, 140 s without); Qwen moved out first and the card empty afterwards |
 | Vision (pictures in chat) | Functional | Qwen 3.5 9B described a drawn test picture correctly in 14.5 s |
 | browse_web_page | Functional | A Wikipedia search typed, submitted and read in 12 s, 8 items blocked |
 | uBlock Origin in the VMs | Functional | Active in every standard Firefox profile, absent for `inspect`; BBC News read through it in 18 s |
@@ -218,7 +218,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 | Backups | Functional | Two snapshots to H:\AWC Backups (21 MB, then 0.6 MB); a test restore opened cleanly; not yet run from a real start |
 | Model engine (llama.cpp + llama-swap) | Functional | Installed from pinned, checksummed downloads; 29 tokens a second; Open WebUI, Mem0 and the end-to-end tool test work through it (13 s). OpenHands moved over but not yet run on it |
 | Work orders | Prototype | Runner tested end to end in the cloud with a scripted model (retry path, refused writes, patch, read-only project); first real job ran live twice on 2026-12-15 (001 and 002-kit-warnings): the runner, check and read-only project held up, but the local model passed neither (memory full after 14 steps, then stuck repeating one call after 7) |
-| Reliability harness | Prototype | 80 graded runs of Qwen 3.5 9B on four Godot tasks; graders checked against known-good answers; no cloud comparison yet |
+| Reliability harness | Prototype | 80 graded runs of Qwen 3.5 9B on four Godot tasks (19, 17, 20 and 3 of 20) and 18/20 on the hardest one cut into prepared steps; Estragon-9B and Aider measured and not adopted (HISTORY 43 to 45); graders checked against known-good answers; no cloud comparison yet |
 | Modules | Functional | Docs and Image maker added from module files; Windows programs start and stop with AWC |
 
 ## Conventions
@@ -231,7 +231,7 @@ The old volume `awc-sandbox-home` is kept as a backup of the VM files from befor
 
 ## Next
 
-1. See a full OpenHands audit end with its report written, then mark long tasks Functional. Remove the dead `project-memory-pilot` MCP server from OpenHands' settings (nothing listens on port 3089, so it fails to connect on every start).
+1. Run OpenHands on llama.cpp (moved over, not yet run), see a full audit end with its report written, then mark long tasks Functional. Remove the dead `project-memory-pilot` MCP server from OpenHands' settings (nothing listens on port 3089, so it fails to connect on every start).
 2. A Backups row on the control panel (last backup, a **Back up now** button, restore to a folder).
 3. ntfy notifications and n8n automations as modules.
 4. A smaller Qwen 4 once one fits the 8 GB card with room for 32K context.

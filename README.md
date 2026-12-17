@@ -4,7 +4,7 @@ AWC is a Windows tray app that runs a private, local AI assistant on your own PC
 
 **About the word VM:** the VMs are locked-down Docker containers, not full virtual machines, because Windows 10 Home has no Hyper-V. They are isolated in the ways that matter here: they cannot see your files (except the AWC Outputs folder), cannot see each other, and have no internet unless it is switched on.
 
-**Status (7 December 2026):** Functional on the development PC (Windows 10, GTX 1080 8 GB). A clean-PC install has not been tested yet; `Setup-AWC.ps1 -Verify` checks a PC or Windows account without changing anything.
+**Status (17 December 2026):** Functional on the development PC (Windows 10, GTX 1080 8 GB). The model runs in llama.cpp, which replaced Ollama in December and writes about a third faster. A clean-PC install has not been tested yet; `Setup-AWC.ps1 -Verify` checks a PC or Windows account without changing anything.
 
 ## What you get
 
@@ -61,13 +61,16 @@ Finished files appear in **Documents\AWC Outputs** (Videos, Audio, Recordings, S
 
 ## The control panel
 
-Double-click the robot (or right-click it and choose **Open control panel**). One window opens with tabs: **Status** first, then Wiring, Live activity, Toolbox, Health and Modules. Closing it only hides it; the robot stays in the tray.
+Double-click the robot (or right-click it and choose **Open control panel**). One window opens with tabs: **Status** first, then Wiring, Live activity, Toolbox, Health, Modules and Work orders. Closing it only hides it; the robot stays in the tray.
+
+- **Status.** Every part of AWC on its own row, each with its own **Start** / **Stop** button. Stopping only the model frees the graphics card and leaves the rest running.
 
 - **Wiring.** A board of boxes (Open WebUI, OpenHands, llama.cpp, Mem0, SearXNG, the VMs) and the wires between them. A wire means one part uses another, and only links that make sense have a wire. A wire's colour only ever shows its health: green working, amber needs repair, red the last test failed, grey not known yet, and dashed means pulled out. A padlock marks the built-in wires (the apps and Mem0 need the model), which cannot be pulled out. A legend on the board says the same. Drag from one box to another to plug a dashed wire in. Click a wire to **Test this wire** (a live check from inside the app), **Pull out** (removes the tools, instructions and starter prompts cleanly), or change **What the assistant is told**. The model cannot use memory, search or the VMs by itself: Open WebUI and OpenHands call them for it, which is why those wires start at the apps. A tick box decides whether tasks may switch the Non-Persistent VM's internet on for themselves.
 - **Live activity.** What is happening now, colour-coded: the model thinking, VM commands, internet switched on and off for a task, files arriving, memory saved or searched. The top line shows what the model is doing and how much of it fits on the graphics card. At the bottom, **Change...** picks the AWC Outputs folder.
 - **Modules.** Every part of AWC: what it is, whether it is installed and running, how big it is, and an **Install** button. **How to add a module** explains the module file.
 - **Toolbox.** Every program in the VMs, from your list (`stack\vm\toolbox.txt`). **Add a program...** finds a program by name or by a few words (for example "video editor") and adds it, no code needed. **Edit the list...** adds or removes programs by hand; **Rebuild the VMs** builds them again from it (several minutes) and says how big the VM image is now. The theme is open source programs the assistant can drive by command; programs with windows run on a virtual screen.
 - **Health.** Checks every part in order (Docker, the model engine, the model, Open WebUI, search, tools, memory, VMs, each plug, the tray), says what is wrong in plain words and how to fix it, and has a **Fix it** button where the fix is safe to automate. **Full test** asks the model to use a tool end to end.
+- **Work orders** (prototype). A planning AI of your choice writes a small, clearly described job for one of your projects; the local model builds it on a read-only copy, a check decides, and nothing changes in your project until you approve it. The local model has not passed a real job yet.
 
 ## Daily use
 
@@ -96,7 +99,10 @@ The robot shows what the assistant is doing: thinking, typing, using a VM, using
 | `Setup-AWC.cmd` / `Setup-AWC.ps1` | Setup and repair (double-click the .cmd); `-Verify` checks without changing anything |
 | `Launch-AI-Workstation.vbs` | Starts the tray (first run creates `config.json`) |
 | `AI-Workstation-Tray.ps1` | Tray icon, status window and menus |
-| `AWC-ControlPanel.ps1` | Control panel: wiring, live activity, toolbox, health |
+| `AWC-ControlPanel.ps1` | Control panel: status, wiring, live activity, toolbox, health, modules, work orders |
+| `stack/llama` | The model engine: installer (pinned, checksummed) and model settings |
+| `AWC-WorkOrders.ps1`, `harness/workorder.py` | Work orders |
+| `harness/` | Reliability harness: measures how often a model gets real Godot work right (see `harness/README.md`) |
 | `Workstation-Service.ps1` | Starts and stops the model engine and the Docker stack |
 | `Workstation-Monitor.ps1` | Health, activity, context warnings, internet for tasks, and marking new outputs |
 | `Set-AWCVM.ps1` | VM power, internet, reset, file copy, rebuild and program search |
